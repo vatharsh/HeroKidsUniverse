@@ -31,6 +31,25 @@ function creditPackName(order: Pick<Order, 'orderType' | 'adminNotes'>): string 
   return /^Credit pack: (.+?) \|/.exec(order.adminNotes ?? '')?.[1] ?? 'Credit pack';
 }
 
+/**
+ * The order timeline as a parent sees it: the "waiting for payment" step disappears once the order is paid
+ * (it's only the moment between checkout and Razorpay), and notes lose our payment/refund ids.
+ */
+export function parentTimeline<T extends { newStatus: string; note: string | null }>(orderStatus: string, history: T[]): T[] {
+  return history
+    .filter((h) => orderStatus === CommerceOrderStatus.PendingPayment || h.newStatus !== CommerceOrderStatus.PendingPayment)
+    .map((h) => {
+      // Refund lines keep just the amount — an admin's reason for a refund is internal.
+      const refund = h.note?.match(/^(?:Part refund|Refunded) ₹[\d.]+/)?.[0];
+      const note = refund ?? h.note
+        ?.replace(/ via Razorpay \((?:pay|rfnd)_[A-Za-z0-9]+\)/g, '')
+        .replace(/ — (?:confirmed by Razorpay|from the Razorpay dashboard)/g, '') ?? null;
+      // A part refund leaves the order "paid" — its timeline entry is headed "Part Refund" instead.
+      const newStatus = refund?.startsWith('Part refund') ? 'part_refund' : h.newStatus;
+      return { ...h, newStatus, note };
+    });
+}
+
 @Injectable()
 export class OrderV2Service {
   private readonly logger = new Logger(OrderV2Service.name);
@@ -348,7 +367,12 @@ export class OrderV2Service {
     const detail = await this.getOrderDetail(orderId, userId, false);
     // Parents see their own order, not our internal notes or the influencer's commission.
     const { adminNotes: _notes, influencerId: _inf, influencerCommissionRate: _rate, influencerCommissionAmount: _amount, ...visible } = detail;
-    return { ...visible, title: creditPackName(detail), invoice: await this.invoiceBlock(detail) };
+    return {
+      ...visible,
+      statusHistory: parentTimeline(detail.status, detail.statusHistory),
+      title: creditPackName(detail),
+      invoice: await this.invoiceBlock(detail),
+    };
   }
 
   async adminListOrders(filters?: { status?: string; userId?: string; includeDeleted?: boolean; page?: number; limit?: number }) {
