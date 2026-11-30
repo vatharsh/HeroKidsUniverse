@@ -52,6 +52,8 @@ export const SHIRT_SLUG = 'hero_apparel';
 export type PrintKind = 'shirt' | 'certificate' | 'pencil' | 'school' | 'poster' | 'stickers' | 'book';
 export const PRINT_KIND: Record<string, PrintKind> = {
   hero_apparel: 'shirt',
+  hero_sweatshirt: 'shirt',
+  hero_hoodie: 'shirt',
   hero_certificate_pdf: 'certificate',
   pencil_labels: 'pencil',
   school_labels: 'school',
@@ -69,7 +71,10 @@ const CHARACTER_KINDS: PrintKind[] = ['shirt', 'certificate', 'pencil', 'school'
 type StoryPicture = { pageNumber: number; sourceUrl: string };
 
 /** Shirt colours (catalogue values) → hex, for the name colour on the print. */
-const SHIRT_HEX: Record<string, string> = { white: '#FFFFFF', black: '#111111', purple: '#7C3AED', sky_blue: '#0EA5E9', yellow: '#F59E0B' };
+const SHIRT_HEX: Record<string, string> = {
+  white: '#FFFFFF', black: '#111111', purple: '#7C3AED', sky_blue: '#0EA5E9', yellow: '#F59E0B',
+  navy: '#1E2A4A', maroon: '#7A1F2B', grey_melange: '#A3A3A3',
+};
 
 /** What gets printed on a T-shirt: a story's character sheet, or (older stories without sheets) an avatar. */
 type ShirtArt = { kind: 'sheet' | 'avatar'; castName: string; sourceUrl: string };

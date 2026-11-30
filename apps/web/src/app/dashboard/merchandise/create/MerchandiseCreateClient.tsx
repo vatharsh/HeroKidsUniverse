@@ -195,13 +195,20 @@ const PRODUCT_META: Record<string, { icon: React.ElementType; bandClass: string;
   printed_story_cover_poster: { icon: ImageIcon, bandClass: "bg-rose-50",   iconClass: "text-rose-600"   },
   printed_storybook:          { icon: BookOpen,  bandClass: "bg-emerald-50",iconClass: "text-emerald-600"},
   hero_apparel:               { icon: Shirt,     bandClass: "bg-sky-50",    iconClass: "text-sky-600"    },
+  hero_sweatshirt:            { icon: Shirt,     bandClass: "bg-indigo-50", iconClass: "text-indigo-600" },
+  hero_hoodie:                { icon: Shirt,     bandClass: "bg-rose-50",   iconClass: "text-rose-600"   },
 };
+
+/** Shown under every preview and at checkout — a mockup is a guide, not a photo of the product. */
+const PREVIEW_NOTE = "Preview is for illustration only — the printed product's colours, size and position of the design may vary slightly with fabric and printing.";
 
 // ─── How each product is made from a story (mirrors PRINT_KIND on the server) ─
 
 type PrintKind = "shirt" | "certificate" | "pencil" | "school" | "poster" | "stickers" | "book";
 const PRINT_KIND: Record<string, PrintKind> = {
   hero_apparel: "shirt",
+  hero_sweatshirt: "shirt",
+  hero_hoodie: "shirt",
   hero_certificate_pdf: "certificate",
   pencil_labels: "pencil",
   school_labels: "school",
@@ -217,7 +224,7 @@ const CHARACTER_KINDS: PrintKind[] = ["shirt", "certificate", "pencil", "school"
 /** Products that print a name and can't do without one. */
 const NAME_REQUIRED: PrintKind[] = ["certificate", "pencil", "school"];
 const WHO_LABEL: Partial<Record<PrintKind, string>> = {
-  shirt: "Who goes on the T-shirt?",
+  shirt: "Who goes on it?",
   certificate: "Who is on the certificate?",
   pencil: "Who goes on the labels?",
   school: "Who goes on the labels?",
@@ -480,7 +487,8 @@ export default function MerchandiseCreatePage() {
 
   const selectedProductSlug = selectedProduct?.slug ?? "";
   const isStorybookProduct = selectedProductSlug === "printed_storybook";
-  const isApparelProduct   = selectedProductSlug === "hero_apparel";
+  // T-shirt, sweatshirt and hoodie: a story character printed on a garment (size, colour, placement).
+  const isApparelProduct   = PRINT_KIND[selectedProductSlug] === "shirt";
   const printKind          = PRINT_KIND[selectedProductSlug] ?? null;
   const isCharacterKind    = !!printKind && CHARACTER_KINDS.includes(printKind);
   const nameMissing        = !!printKind && NAME_REQUIRED.includes(printKind) && !printName.trim();
@@ -1755,6 +1763,10 @@ export default function MerchandiseCreatePage() {
                           className="w-full"
                         />
                       </div>
+                      <p className="-mt-2 mb-4 flex items-start gap-1.5 text-[11px] leading-snug text-ink-muted">
+                        <Info className="w-3.5 h-3.5 shrink-0 mt-px" />
+                        {PREVIEW_NOTE}
+                      </p>
 
                       {/* Variant summary for variant products */}
                       {requiresVariants && (
@@ -2122,6 +2134,12 @@ export default function MerchandiseCreatePage() {
                     className="w-4 h-4 rounded accent-brand" />
                   <span className="text-sm text-ink font-medium">Save this address for future orders</span>
                 </label>
+              )}
+              {cartHasPhysical && (
+                <p className="flex items-start gap-1.5 text-[11px] leading-snug text-ink-muted">
+                  <Info className="w-3.5 h-3.5 shrink-0 mt-px" />
+                  {PREVIEW_NOTE}
+                </p>
               )}
               <p className="flex items-center gap-2 rounded-xl border border-ink/10 bg-ink/[0.02] px-4 py-3 text-xs text-ink-muted">
                 <BadgeCheck className="w-4 h-4 text-brand shrink-0" />

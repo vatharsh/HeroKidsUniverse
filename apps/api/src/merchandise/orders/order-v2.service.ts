@@ -10,7 +10,7 @@ import { ProductAttributeValue } from '../catalog/product-attribute-value.entity
 import { ProductCategory } from '../catalog/product-category.entity';
 import { CatalogProductType, Product } from '../catalog/product.entity';
 import { MerchandiseDesign } from '../merchandise-design.entity';
-import { PRINT_KIND, SHIRT_SLUG } from '../merchandise.service';
+import { PRINT_KIND } from '../merchandise.service';
 import { OrderStatusHistory } from '../order-status-history.entity';
 import { PaymentMethod } from '../order.entity';
 import { OrderPaymentDetail, OrderPaymentTransactionType } from '../payments/order-payment-detail.entity';
@@ -172,11 +172,11 @@ export class OrderV2Service {
           const printFile = design?.data?.printFileUrl;
           if (!design || typeof printFile !== 'string') throw new BadRequestException('Finish the design (preview it) before ordering');
         }
-        if (product.slug === SHIRT_SLUG) {
-          // The name colour on a T-shirt print was chosen for the shirt colour.
+        if (PRINT_KIND[product.slug] === 'shirt') {
+          // The name colour on a garment print was chosen for the garment colour.
           const designColor = (design?.data?.selectedVariants as Record<string, string> | undefined)?.color;
           if (designColor && selectedAttributes.color && designColor !== selectedAttributes.color) {
-            throw new BadRequestException('The T-shirt colour changed after the preview — preview it again');
+            throw new BadRequestException('The colour changed after the preview — preview it again');
           }
         }
 

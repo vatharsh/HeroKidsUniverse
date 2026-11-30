@@ -123,7 +123,13 @@ export async function buildShirtPrintPdf(art: Buffer, opts: { name?: string | nu
     doc.font('Helvetica-Bold').fontSize(fitFontSize(doc, name, nameSize, PRINT_AREA.width - 40)).fillColor(opts.textColor);
     doc.text(name, 0, top + drawH + gap, { width: PRINT_AREA.width, align: 'center', lineBreak: false });
   }
-  if (badge) doc.image(badge, (PRINT_AREA.width - badgeSize) / 2, top + drawH + nameBlock + 14, { width: badgeSize, height: badgeSize });
+  if (badge) {
+    // A white ring keeps the (dark purple) badge visible on dark fabric too — navy, black, maroon.
+    const bx = (PRINT_AREA.width - badgeSize) / 2;
+    const by = top + drawH + nameBlock + 14;
+    doc.circle(bx + badgeSize / 2, by + badgeSize / 2, badgeSize / 2 + 4).fill('#FFFFFF');
+    doc.image(badge, bx, by, { width: badgeSize, height: badgeSize });
+  }
   doc.end();
   return done;
 }

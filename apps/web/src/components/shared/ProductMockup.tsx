@@ -29,6 +29,9 @@ const T_SHIRT_COLOR_MAP: Record<string, string> = {
   purple:   "#7C3AED",
   sky_blue: "#0EA5E9",
   yellow:   "#F59E0B",
+  navy:     "#1E2A4A",
+  maroon:   "#7A1F2B",
+  grey_melange: "#A3A3A3",
 };
 
 function AvatarCircle({ url, size = 80, className }: { url?: string | null; size?: number; className?: string }) {
@@ -181,8 +184,13 @@ function StickerSheetMockup({ avatarUrl, heroName }: ProductMockupProps) {
 
 // ─── T-Shirt ──────────────────────────────────────────────────────────────────
 
+type Garment = "tshirt" | "sweatshirt" | "hoodie";
+
 const SHIRT_FRONT = "M62 18 L30 8 L4 52 L32 64 L28 214 L172 214 L168 64 L196 52 L170 8 L138 18 C132 34 118 44 100 44 C82 44 68 34 62 18Z";
 const SHIRT_BACK  = "M62 18 L30 8 L4 52 L32 64 L28 214 L172 214 L168 64 L196 52 L170 8 L138 18 C130 24 116 27 100 27 C84 27 70 24 62 18Z";
+// Long sleeves down to the hem, rounded crew neck.
+const SWEAT_FRONT = "M64 20 L34 12 C22 16 16 26 12 40 L2 168 L22 172 L34 74 L32 206 L168 206 L166 74 L178 172 L198 168 L188 40 C184 26 178 16 166 12 L136 20 C130 32 116 38 100 38 C84 38 70 32 64 20Z";
+const SWEAT_BACK  = "M64 20 L34 12 C22 16 16 26 12 40 L2 168 L22 172 L34 74 L32 206 L168 206 L166 74 L178 172 L198 168 L188 40 C184 26 178 16 166 12 L136 20 C128 26 116 28 100 28 C84 28 72 26 64 20Z";
 
 function isDarkHex(hex: string) {
   const h = hex.replace("#", "");
@@ -190,24 +198,48 @@ function isDarkHex(hex: string) {
   return (0.299 * r + 0.587 * g + 0.114 * b) / 255 <= 0.6;
 }
 
-function ShirtView({ fill, side, artUrl, artIsCutOut, name, size }: {
-  fill: string; side: "front" | "back"; artUrl?: string | null; artIsCutOut?: boolean; name?: string; size?: string;
+function ShirtView({ fill, side, artUrl, artIsCutOut, name, size, garment = "tshirt" }: {
+  fill: string; side: "front" | "back"; artUrl?: string | null; artIsCutOut?: boolean; name?: string; size?: string; garment?: Garment;
 }) {
   const dark = isDarkHex(fill);
   const showArt = !!artUrl;
+  const long = garment !== "tshirt";
+  const body = long ? (side === "front" ? SWEAT_FRONT : SWEAT_BACK) : side === "front" ? SHIRT_FRONT : SHIRT_BACK;
   return (
     <div className="flex w-full flex-col items-center">
-      <div className="relative w-full max-w-[260px] aspect-[200/220] mx-auto">
-        <svg viewBox="0 0 200 220" className="absolute inset-0 w-full h-full drop-shadow-lg" aria-hidden>
-          <path d={side === "front" ? SHIRT_FRONT : SHIRT_BACK} fill={fill} stroke="#00000022" strokeWidth="1.5" />
-          {side === "front"
+      <div className={cn("relative w-full max-w-[260px] mx-auto", garment === "hoodie" ? "aspect-[200/232]" : "aspect-[200/220]")}>
+        <svg viewBox={garment === "hoodie" ? "0 -12 200 232" : "0 0 200 220"} className="absolute inset-0 w-full h-full drop-shadow-lg" aria-hidden>
+          {/* Hood behind the neck (hoodie) */}
+          {garment === "hoodie" && (
+            <path d={side === "front" ? "M62 22 C58 4 80 -4 100 -4 C120 -4 142 4 138 22 C130 34 116 40 100 40 C84 40 70 34 62 22Z" : "M60 26 C54 0 80 -8 100 -8 C120 -8 146 0 140 26 C128 36 114 40 100 40 C86 40 72 36 60 26Z"}
+              fill={fill} stroke="#00000026" strokeWidth="1.5" />
+          )}
+          <path d={body} fill={fill} stroke="#00000022" strokeWidth="1.5" />
+          {!long && (side === "front"
             ? <path d="M62 18 C68 34 82 44 100 44 C118 44 132 34 138 18" fill="none" stroke="#00000018" strokeWidth="2" />
-            : <path d="M62 18 C70 24 84 27 100 27 C116 27 130 24 138 18" fill="none" stroke="#00000018" strokeWidth="2" />}
-          <path d="M32 64 L4 52 L30 8 L62 18" fill="#0000000a" />
-          <path d="M168 64 L196 52 L170 8 L138 18" fill="#0000000a" />
+            : <path d="M62 18 C70 24 84 27 100 27 C116 27 130 24 138 18" fill="none" stroke="#00000018" strokeWidth="2" />)}
+          {!long && <path d="M32 64 L4 52 L30 8 L62 18" fill="#0000000a" />}
+          {!long && <path d="M168 64 L196 52 L170 8 L138 18" fill="#0000000a" />}
+          {long && (
+            <>
+              {/* Ribbed neck, cuffs and waistband */}
+              {garment === "sweatshirt" && <path d={side === "front" ? "M64 20 C70 32 84 38 100 38 C116 38 130 32 136 20" : "M64 20 C72 26 84 28 100 28 C116 28 128 26 136 20"} fill="none" stroke="#00000030" strokeWidth="4" />}
+              <path d="M2 162 L22 166 M178 166 L198 162" stroke="#00000030" strokeWidth="6" />
+              <path d="M32 198 L168 198" stroke="#00000026" strokeWidth="8" />
+              <path d="M34 74 L32 206 M166 74 L168 206" stroke="#00000012" strokeWidth="1" />
+            </>
+          )}
+          {/* Hoodie: drawstrings and the kangaroo pocket (front) */}
+          {garment === "hoodie" && side === "front" && (
+            <>
+              <path d="M88 40 L86 66 M112 40 L114 66" stroke={dark ? "#ffffff88" : "#00000040"} strokeWidth="2" strokeLinecap="round" />
+              <path d="M58 150 L142 150 L154 190 L46 190 Z" fill="#00000010" stroke="#00000022" strokeWidth="1.2" />
+            </>
+          )}
         </svg>
         {/* Print area: the chest, about 46% of the shirt's width */}
-        <div className="absolute left-[27%] right-[27%] top-[24%] bottom-[10%] flex flex-col items-center justify-start"
+        <div className={cn("absolute left-[27%] right-[27%] flex flex-col items-center justify-start",
+            garment === "hoodie" && side === "front" ? "top-[26%] bottom-[32%]" : long ? "top-[22%] bottom-[14%]" : "top-[24%] bottom-[10%]")}
           style={{ containerType: "inline-size" }}>
           {showArt ? (
             <img
@@ -226,7 +258,7 @@ function ShirtView({ fill, side, artUrl, artIsCutOut, name, size }: {
             </p>
           )}
           {/* The small HeroKids Universe badge printed under it (as on the print file). */}
-          <img src="/logo.png" alt="" className="mt-1 w-[16%] aspect-square rounded-full object-cover shrink-0" />
+          <img src="/logo.png" alt="" className="mt-1 w-[16%] aspect-square rounded-full object-cover shrink-0 ring-2 ring-white" />
         </div>
         {size && side === "front" && (
           <span className="absolute top-1 right-1 bg-white/90 border border-gray-200 rounded-md px-1.5 py-0.5 text-[10px] font-bold text-gray-600">{size}</span>
@@ -237,13 +269,14 @@ function ShirtView({ fill, side, artUrl, artIsCutOut, name, size }: {
   );
 }
 
-function TShirtMockup({ avatarUrl, artUrl, artIsCutOut, printName, selectedVariants }: ProductMockupProps) {
+function TShirtMockup({ productSlug, avatarUrl, artUrl, artIsCutOut, printName, selectedVariants }: ProductMockupProps) {
+  const garment: Garment = productSlug === "hero_hoodie" ? "hoodie" : productSlug === "hero_sweatshirt" ? "sweatshirt" : "tshirt";
   const colorKey  = selectedVariants?.color ?? "white";
   const fill      = T_SHIRT_COLOR_MAP[colorKey] ?? "#FFFFFF";
   const placement = selectedVariants?.placement ?? "front_center";
   const size      = selectedVariants?.size;
   const art       = artUrl || avatarUrl;
-  const printed   = { artUrl: art, artIsCutOut, name: printName };
+  const printed   = { artUrl: art, artIsCutOut, name: printName, garment };
 
   return (
     <div className="w-full rounded-xl bg-gradient-to-b from-gray-50 to-gray-100 p-4">
@@ -253,7 +286,7 @@ function TShirtMockup({ avatarUrl, artUrl, artIsCutOut, printName, selectedVaria
         {placement === "front_back" && <ShirtView fill={fill} side="back" {...printed} />}
       </div>
       <p className="text-gray-500 text-[11px] mt-2 text-center capitalize">
-        {colorKey.replace("_", " ")} shirt · {placement === "front_back" ? "printed front and back" : placement === "back_center" ? "printed on the back" : "printed on the front"}
+        {colorKey.replace("_", " ")} {garment === "tshirt" ? "T-shirt" : garment} · {placement === "front_back" ? "printed front and back" : placement === "back_center" ? "printed on the back" : "printed on the front"}
       </p>
     </div>
   );
@@ -392,6 +425,8 @@ export default function ProductMockup(props: ProductMockupProps) {
         return <StickerSheetMockup {...props} />;
 
       case "hero_apparel":
+      case "hero_sweatshirt":
+      case "hero_hoodie":
         return <TShirtMockup {...props} />;
 
       case "pencil_labels":
