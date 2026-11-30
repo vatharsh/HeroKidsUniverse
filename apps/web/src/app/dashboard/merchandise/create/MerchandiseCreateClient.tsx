@@ -68,6 +68,7 @@ interface Story {
   hero?: { name: string | null } | null;
   /** Full-body picture of every character in this story's look — what a T-shirt prints. */
   storyVisualState?: { castSheets?: Record<string, string> } | null;
+  pages?: Array<{ pageNumber: number; imageUrl?: string | null }> | null;
 }
 
 type Step = "product" | "asset" | "customize" | "preview";
@@ -192,6 +193,32 @@ const PRODUCT_META: Record<string, { icon: React.ElementType; bandClass: string;
   printed_story_cover_poster: { icon: ImageIcon, bandClass: "bg-rose-50",   iconClass: "text-rose-600"   },
   printed_storybook:          { icon: BookOpen,  bandClass: "bg-emerald-50",iconClass: "text-emerald-600"},
   hero_apparel:               { icon: Shirt,     bandClass: "bg-sky-50",    iconClass: "text-sky-600"    },
+};
+
+// ─── How each product is made from a story (mirrors PRINT_KIND on the server) ─
+
+type PrintKind = "shirt" | "certificate" | "pencil" | "school" | "poster" | "stickers" | "book";
+const PRINT_KIND: Record<string, PrintKind> = {
+  hero_apparel: "shirt",
+  hero_certificate_pdf: "certificate",
+  pencil_labels: "pencil",
+  school_labels: "school",
+  hero_poster_pdf: "poster",
+  hero_poster: "poster",
+  printed_hero_poster: "poster",
+  printed_story_cover_poster: "poster",
+  sticker_sheet_pdf: "stickers",
+  sticker_sheet: "stickers",
+  printed_storybook: "book",
+};
+const CHARACTER_KINDS: PrintKind[] = ["shirt", "certificate", "pencil", "school"];
+/** Products that print a name and can't do without one. */
+const NAME_REQUIRED: PrintKind[] = ["certificate", "pencil", "school"];
+const WHO_LABEL: Partial<Record<PrintKind, string>> = {
+  shirt: "Who goes on the T-shirt?",
+  certificate: "Who is on the certificate?",
+  pencil: "Who goes on the labels?",
+  school: "Who goes on the labels?",
 };
 
 // ─── Helper: build variant summary label ─────────────────────────────────────
@@ -398,6 +425,8 @@ export default function MerchandiseCreatePage() {
   const [selectedCastName, setSelectedCastName] = useState("");
   const [printName, setPrintName] = useState("");
   const [showName, setShowName] = useState(true);
+  // Posters: which of the story's pictures (0 = the cover).
+  const [selectedPageNumber, setSelectedPageNumber] = useState(0);
 
   const [displayName, setDisplayName] = useState("");
   const [titleText, setTitleText] = useState("");
@@ -450,6 +479,9 @@ export default function MerchandiseCreatePage() {
   const selectedProductSlug = selectedProduct?.slug ?? "";
   const isStorybookProduct = selectedProductSlug === "printed_storybook";
   const isApparelProduct   = selectedProductSlug === "hero_apparel";
+  const printKind          = PRINT_KIND[selectedProductSlug] ?? null;
+  const isCharacterKind    = !!printKind && CHARACTER_KINDS.includes(printKind);
+  const nameMissing        = !!printKind && NAME_REQUIRED.includes(printKind) && !printName.trim();
   // requiresVariants is true for any product with required attributes from backend OR known variants
   const requiresVariants   = useMemo(() => {
     if (isStorybookProduct || isApparelProduct) return true;
@@ -515,6 +547,17 @@ export default function MerchandiseCreatePage() {
       .sort((a, b) => Number(b.name === heroName) - Number(a.name === heroName));
   }, [selectedStory]);
   const selectedCastUrl = storyCast.find((c) => c.name === selectedCastName)?.url ?? null;
+  // Poster pictures: the cover, then every page that has a picture.
+  const storyPictures = useMemo(() => {
+    if (!selectedStory) return [];
+    const pages = (selectedStory.pages ?? []).filter((p) => p.imageUrl).sort((a, b) => a.pageNumber - b.pageNumber);
+    const cover = selectedStory.coverImageUrl ?? pages[0]?.imageUrl ?? null;
+    return [
+      ...(cover ? [{ pageNumber: 0, url: cover, label: "Cover" }] : []),
+      ...pages.filter((p) => p.imageUrl !== cover).map((p) => ({ pageNumber: p.pageNumber, url: p.imageUrl as string, label: `Page ${p.pageNumber}` })),
+    ];
+  }, [selectedStory]);
+  const selectedPictureUrl = storyPictures.find((p) => p.pageNumber === selectedPageNumber)?.url ?? storyPictures[0]?.url ?? null;
 
   // Heroes + characters merged for step 2
   const allCharacters = useMemo(() => [
@@ -531,12 +574,13 @@ export default function MerchandiseCreatePage() {
 
   const canContinueFromAssets = useMemo(() => {
     if (isStorybookProduct) return !!selectedStoryId;
-    if (isApparelProduct) {
+    if (printKind) {
       if (!selectedStoryId) return false;
+      if (!isCharacterKind) return true;
       return storyCast.length ? !!selectedCastName : !!(selectedHeroId || selectedCharacterId);
     }
     return !!(selectedHeroId || selectedCharacterId || selectedStoryId);
-  }, [isStorybookProduct, isApparelProduct, selectedStoryId, storyCast.length, selectedCastName, selectedHeroId, selectedCharacterId]);
+  }, [isStorybookProduct, printKind, isCharacterKind, selectedStoryId, storyCast.length, selectedCastName, selectedHeroId, selectedCharacterId]);
 
   const canContinueFromVariants = useMemo(() => {
     if (!requiresVariants) return true;
@@ -567,7 +611,9 @@ export default function MerchandiseCreatePage() {
   const cartSubtotal = cartTotalAfterDiscount - cartGst;
   const cartHasPhysical = cartItems.some((item) => item.product.productType === "physical");
 
-  const minQtyForProduct = (productSlug: string) => productSlug === "sticker_sheet_pdf" ? 10 : 1;
+  // Every product starts at 1; a digital product is one download, so it stays at 1 (see isDigitalProduct).
+  const minQtyForProduct = (_productSlug: string) => 1;
+  const isDigitalProduct = selectedProduct?.productType === "digital";
   const currentMinQty = minQtyForProduct(selectedProductSlug);
 
   // ── Product mockup data ────────────────────────────────────────────────────
@@ -593,9 +639,12 @@ export default function MerchandiseCreatePage() {
     return filteredStories.find(s => s.id === selectedStoryId)?.title ?? undefined;
   }, [selectedStoryId, filteredStories]);
 
-  const step3Done = requiresVariants ? canContinueFromVariants : !!design;
+  const step3Done = printKind
+    ? !nameMissing && (!requiresVariants || canContinueFromVariants)
+    : requiresVariants ? canContinueFromVariants : !!design;
   const step3Label = isStorybookProduct ? "Choose Edition"
     : isApparelProduct  ? "Choose Size & Style"
+    : printKind && !requiresVariants ? "Personalise"
     : requiresVariants  ? "Choose Options"
     : "Customize Design";
 
@@ -688,9 +737,10 @@ export default function MerchandiseCreatePage() {
     if (!selectedStoryId) return;
     const story = stories.find((s) => s.id === selectedStoryId);
     if (story?.universeId) setSelectedUniverseId(story.universeId);
-    if (story?.title && !titleText) setTitleText(story.title);
+    // Products made from a story use its title by default themselves — the Title box stays a blank override.
+    if (story?.title && !titleText && !printKind) setTitleText(story.title);
     if (story?.hero?.name && !displayName) setDisplayName(story.hero.name);
-  }, [selectedStoryId, stories, titleText, displayName]);
+  }, [selectedStoryId, stories, titleText, displayName, printKind]);
 
   useEffect(() => {
     if (!selectedHeroId) return;
@@ -714,11 +764,15 @@ export default function MerchandiseCreatePage() {
       setError("Please select a story for the storybook.");
       return;
     }
-    if (isApparelProduct && !canContinueFromAssets) {
-      setError("Pick a story and the character to print on the T-shirt.");
+    if (printKind && !canContinueFromAssets) {
+      setError(isCharacterKind ? "Pick a story and one of its characters." : "Pick a story first.");
       return;
     }
-    if (!isStorybookProduct && !isApparelProduct && !selectedHeroId && !selectedCharacterId && !selectedStoryId) {
+    if (nameMissing) {
+      setError("Add the name to print.");
+      return;
+    }
+    if (!isStorybookProduct && !printKind && !selectedHeroId && !selectedCharacterId && !selectedStoryId) {
       setError("Please choose at least a character or a story.");
       return;
     }
@@ -738,10 +792,11 @@ export default function MerchandiseCreatePage() {
         themeColor:      themeColor         || undefined,
         quantity,
         selectedVariants: Object.keys(selectedVariants).length ? selectedVariants : undefined,
-        ...(isApparelProduct ? {
-          castName: selectedCastName || undefined,
+        ...(printKind ? {
+          castName: isCharacterKind ? (selectedCastName || undefined) : undefined,
           printName: showName ? (printName.trim() || undefined) : undefined,
-          showName,
+          showName: printKind === "shirt" ? showName : true,
+          pageNumber: printKind === "poster" ? selectedPageNumber : undefined,
         } : {}),
       });
       const preview = await generateMerchandisePreview(created.id);
@@ -749,7 +804,7 @@ export default function MerchandiseCreatePage() {
       setPreviewingUrl(preview.previewUrl ?? null);
       setStep("preview");
       // The T-shirt mockup in step 4 shows the finished print; other products open the full preview.
-      if (!isApparelProduct) setShowPreviewModal(true);
+      if (!printKind) setShowPreviewModal(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create the preview");
     } finally {
@@ -768,7 +823,7 @@ export default function MerchandiseCreatePage() {
         design,
         product: selectedProduct,
         quantity,
-        heroName:     (isApparelProduct && selectedCastName) || selectedCharacter?.name || selectedHero?.name || displayName || "Hero",
+        heroName:     (isCharacterKind && selectedCastName) || (printKind && printName.trim()) || selectedCharacter?.name || selectedHero?.name || displayName || "Hero",
         storyTitle:   selectedStory?.title ?? (titleText || ""),
         selectedVariants: { ...selectedVariants },
         variantLabel,
@@ -788,6 +843,7 @@ export default function MerchandiseCreatePage() {
     setSelectedCastName("");
     setPrintName("");
     setShowName(true);
+    setSelectedPageNumber(0);
     setStep("product");
   }
 
@@ -1014,6 +1070,7 @@ export default function MerchandiseCreatePage() {
                                 setSelectedCharacterId("");
                                 setSelectedVariants({});
                                 setSelectedCastName("");
+                                setTitleText(""); setSubtitle(""); setPrintName("");
                                 setDesign(null);
                                 setQuantity(minQtyForProduct(product.slug));
                                 setStep("asset");
@@ -1041,8 +1098,8 @@ export default function MerchandiseCreatePage() {
               const charName = selectedHeroId ? (selectedHero?.name ?? null) : (selectedCharacter?.name ?? null);
               const summary  = isStorybookProduct
                 ? (selectedStory?.title ?? undefined)
-                : isApparelProduct
-                ? ([selectedCastName || charName, selectedStory?.title].filter(Boolean).join(" · ") || undefined)
+                : printKind
+                ? ([isCharacterKind ? (selectedCastName || charName) : printKind === "poster" ? storyPictures.find((p) => p.pageNumber === selectedPageNumber)?.label : null, selectedStory?.title].filter(Boolean).join(" · ") || undefined)
                 : ([charName, selectedStory?.title].filter(Boolean).join(" · ") || undefined);
               return (
                 <div className={cn("rounded-2xl border overflow-hidden transition-colors", isOpen ? "border-brand/25 bg-white shadow-sm" : isDone ? "border-ink/10 bg-white" : isLocked ? "border-transparent bg-black/[0.02]" : "border-ink/10 bg-white")}>
@@ -1052,7 +1109,7 @@ export default function MerchandiseCreatePage() {
                     </div>
                     <div className="flex-1 min-w-0">
                       <span className={cn("text-sm font-bold", isLocked ? "text-ink/30" : "text-ink")}>
-                        {isStorybookProduct ? "Pick Story" : isApparelProduct ? "Pick Story & Character" : "Pick Character or Story"}
+                        {isCharacterKind ? "Pick Story & Character" : printKind === "poster" ? "Pick Story & Picture" : printKind || isStorybookProduct ? "Pick Story" : "Pick Character or Story"}
                       </span>
                       {isDone && !isOpen && summary && <span className="ml-2 text-xs text-ink-muted truncate">· {summary}</span>}
                     </div>
@@ -1060,7 +1117,7 @@ export default function MerchandiseCreatePage() {
                   </button>
                   {isOpen && (
                     <div className="px-5 pt-4 pb-5 border-t border-ink/5">
-                      {isStorybookProduct ? (
+                      {isStorybookProduct && !printKind ? (
                         /* Storybook: story-only picker */
                         <>
                           <p className="text-xs text-ink-muted mb-3">Only completed stories with a cover image are shown.</p>
@@ -1093,7 +1150,7 @@ export default function MerchandiseCreatePage() {
                             </div>
                           )}
                         </>
-                      ) : isApparelProduct ? (
+                      ) : printKind ? (
                         /* T-shirt: pick a story, then the character from it to print */
                         <>
                           <p className="text-xs font-bold uppercase tracking-[0.16em] text-ink-muted mb-2">1 · Which story?</p>
@@ -1112,6 +1169,7 @@ export default function MerchandiseCreatePage() {
                                   onClick={() => {
                                     setSelectedStoryId(story.id);
                                     setSelectedCastName("");
+                                    setSelectedPageNumber(0);
                                     setSelectedHeroId(""); setSelectedCharacterId("");
                                     setDesign(null);
                                   }}
@@ -1126,9 +1184,33 @@ export default function MerchandiseCreatePage() {
                             </div>
                           )}
 
-                          {selectedStory && (
+                          {selectedStory && printKind === "poster" && (
                             <>
-                              <p className="text-xs font-bold uppercase tracking-[0.16em] text-ink-muted mb-2">2 · Who goes on the T-shirt?</p>
+                              <p className="text-xs font-bold uppercase tracking-[0.16em] text-ink-muted mb-2">2 · Which picture?</p>
+                              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 mb-5">
+                                {storyPictures.map((pic) => (
+                                  <button key={pic.pageNumber} type="button"
+                                    onClick={() => { setSelectedPageNumber(pic.pageNumber); setDesign(null); }}
+                                    className={cn("rounded-xl border overflow-hidden transition bg-white", selectedPageNumber === pic.pageNumber ? "border-brand ring-2 ring-brand/20" : "border-ink/10 hover:border-brand/30")}>
+                                    <div className="aspect-[3/4] bg-ink/5"><PreviewImg src={pic.url} alt={pic.label} className="w-full h-full object-cover" /></div>
+                                    <p className="px-1.5 py-1 text-[11px] font-bold text-ink">{pic.label}</p>
+                                  </button>
+                                ))}
+                              </div>
+                            </>
+                          )}
+
+                          {selectedStory && (printKind === "stickers" || printKind === "book") && (
+                            <p className="text-xs text-ink-muted mb-5 rounded-xl bg-brand/5 border border-brand/15 px-3 py-2">
+                              {printKind === "stickers"
+                                ? `Every character from this story goes on the sheet${storyCast.length ? ` — ${storyCast.map((c) => c.name).join(", ")}` : ""}.`
+                                : `The whole story is printed: the cover and all ${(selectedStory.pages ?? []).filter((p) => p.imageUrl).length} pages with their words.`}
+                            </p>
+                          )}
+
+                          {selectedStory && isCharacterKind && (
+                            <>
+                              <p className="text-xs font-bold uppercase tracking-[0.16em] text-ink-muted mb-2">2 · {WHO_LABEL[printKind!] ?? "Which character?"}</p>
                               {storyCast.length > 0 ? (
                                 <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 mb-5">
                                   {storyCast.map((c) => (
@@ -1293,6 +1375,53 @@ export default function MerchandiseCreatePage() {
                   </button>
                   {isOpen && (
                     <div className="px-5 pt-4 pb-5 border-t border-ink/5">
+
+                      {/* ── Text printed on the product (name, title…) ── */}
+                      {printKind && printKind !== "shirt" && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5">
+                          {printKind === "stickers" ? (
+                            <p className="sm:col-span-2 text-xs text-ink-muted">Each sticker shows a character from the story with their name — nothing to type.</p>
+                          ) : (
+                            <div>
+                              <label className="text-xs font-bold uppercase tracking-[0.16em] text-ink-muted block mb-1.5">
+                                {printKind === "poster" ? "Starring (name)" : printKind === "book" ? "Hero's name on the cover" : "Name"}
+                                {NAME_REQUIRED.includes(printKind) && <span className="text-red-400 ml-1">*</span>}
+                              </label>
+                              <input value={printName} maxLength={printKind === "school" ? 24 : 16} onChange={(e) => { setPrintName(e.target.value); setDesign(null); }}
+                                placeholder="Siddhant" className="w-full rounded-xl border border-ink/15 bg-cream px-4 py-2.5 text-sm text-ink focus:outline-none focus:border-brand" />
+                            </div>
+                          )}
+                          {(printKind === "certificate" || printKind === "poster" || printKind === "book") && (
+                            <div>
+                              <label className="text-xs font-bold uppercase tracking-[0.16em] text-ink-muted block mb-1.5">Title</label>
+                              <input value={titleText} maxLength={60} onChange={(e) => { setTitleText(e.target.value); setDesign(null); }}
+                                placeholder={printKind === "certificate" ? "Certificate of Heroism" : selectedStory?.title ?? "Story title"}
+                                className="w-full rounded-xl border border-ink/15 bg-cream px-4 py-2.5 text-sm text-ink focus:outline-none focus:border-brand" />
+                            </div>
+                          )}
+                          {(printKind === "certificate" || printKind === "school") && (
+                            <div className="sm:col-span-2">
+                              <label className="text-xs font-bold uppercase tracking-[0.16em] text-ink-muted block mb-1.5">{printKind === "school" ? "Class / school (second line)" : "Awarded for"}</label>
+                              <input value={subtitle} maxLength={printKind === "school" ? 40 : 90} onChange={(e) => { setSubtitle(e.target.value); setDesign(null); }}
+                                placeholder={printKind === "school" ? "Class 2B · Delhi Public School" : `for extraordinary courage in “${selectedStory?.title ?? "the story"}”`}
+                                className="w-full rounded-xl border border-ink/15 bg-cream px-4 py-2.5 text-sm text-ink focus:outline-none focus:border-brand" />
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* ── Print products without options: quantity, then on to the preview ── */}
+                      {printKind && printKind !== "shirt" && !requiresVariants && (
+                        <div className="flex items-end justify-between gap-3">
+                          <div className={cn(isDigitalProduct && "invisible")}>
+                            <label className="text-xs font-bold uppercase tracking-[0.16em] text-ink-muted block mb-1.5">Quantity</label>
+                            <input type="number" min={currentMinQty} value={quantity} onChange={(e) => { setQuantity(Math.max(currentMinQty, Number(e.target.value) || currentMinQty)); setDesign(null); }} className="w-24 rounded-xl border border-ink/15 bg-cream px-4 py-2.5 text-sm text-ink focus:outline-none focus:border-brand" />
+                          </div>
+                          <button type="button" disabled={nameMissing} onClick={() => setStep("preview")} className="inline-flex items-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark transition disabled:opacity-40">
+                            Continue to Preview <ArrowRight className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
 
                       {/* ── Storybook: all attrs rendered generically ── */}
                       {isStorybookProduct && liveDefs.length > 0 && (
@@ -1515,8 +1644,8 @@ export default function MerchandiseCreatePage() {
                         </div>
                       )}
 
-                      {/* ── Digital: Text customization (existing behavior) ── */}
-                      {!requiresVariants && (
+                      {/* ── Digital: Text customization (products not made from a story) ── */}
+                      {!requiresVariants && !printKind && (
                         <div className="grid grid-cols-2 gap-3">
                           <div className="col-span-2">
                             <label className="text-xs font-bold uppercase tracking-[0.16em] text-ink-muted block mb-1.5">Display Name</label>
@@ -1562,7 +1691,9 @@ export default function MerchandiseCreatePage() {
             {/* ── Step 4: Preview & Add to Cart ── */}
             {(() => {
               const isOpen   = step === "preview";
-              const isLocked = requiresVariants ? !canContinueFromVariants : !design;
+              const isLocked = printKind
+                ? !canContinueFromAssets || nameMissing || (requiresVariants && !canContinueFromVariants)
+                : requiresVariants ? !canContinueFromVariants : !design;
               const isDone   = !!design && !isOpen;
               return (
                 <div className={cn("rounded-2xl border overflow-hidden transition-colors", isOpen ? "border-brand/25 bg-white shadow-sm" : isDone ? "border-ink/10 bg-white" : isLocked ? "border-transparent bg-black/[0.02]" : "border-ink/10 bg-white")}>
@@ -1582,12 +1713,22 @@ export default function MerchandiseCreatePage() {
                       <div className="mb-4 rounded-xl overflow-hidden border border-ink/10 bg-ink/[0.02]">
                         <ProductMockup
                           productSlug={selectedProductSlug}
-                          avatarUrl={mockupAvatarUrl}
-                          storyCoverUrl={mockupStoryCoverUrl}
-                          heroName={mockupHeroName}
-                          storyTitle={mockupStoryTitle}
-                          customTitle={design?.titleText ?? undefined}
-                          customSubtitle={design?.subtitle ?? undefined}
+                          {...(printKind && printKind !== "shirt" ? {
+                            // Made from the story: show what was picked and typed.
+                            avatarUrl: isCharacterKind ? (design?.previewUrl ?? selectedCastUrl) : printKind === "stickers" ? storyCast[0]?.url ?? null : null,
+                            storyCoverUrl: printKind === "poster" ? selectedPictureUrl : mockupStoryCoverUrl,
+                            heroName: printName.trim() || undefined,
+                            storyTitle: mockupStoryTitle,
+                            customTitle: titleText.trim() || undefined,
+                            customSubtitle: subtitle.trim() || undefined,
+                          } : {
+                            avatarUrl: mockupAvatarUrl,
+                            storyCoverUrl: mockupStoryCoverUrl,
+                            heroName: mockupHeroName,
+                            storyTitle: mockupStoryTitle,
+                            customTitle: design?.titleText ?? undefined,
+                            customSubtitle: design?.subtitle ?? undefined,
+                          })}
                           selectedVariants={selectedVariants}
                           artUrl={isApparelProduct ? (design?.previewUrl ?? selectedCastUrl) : undefined}
                           artIsCutOut={isApparelProduct && !!design?.previewUrl}
@@ -1605,6 +1746,13 @@ export default function MerchandiseCreatePage() {
                             <p className="text-xs text-brand font-bold mt-1">₹{effectiveUnitPrice.toLocaleString()} × {quantity}</p>
                           )}
                         </div>
+                      )}
+
+                      {design?.printFileUrl && printKind && printKind !== "shirt" && (
+                        <a href={resolveMediaUrl(design.printFileUrl)} target="_blank" rel="noreferrer"
+                          className="mb-3 flex items-center justify-center gap-2 rounded-xl border border-brand/25 bg-brand/5 px-4 py-2.5 text-sm font-semibold text-brand hover:bg-brand/10">
+                          <FileText className="w-4 h-4" /> {`Open your ${selectedProduct?.productType === "digital" ? "PDF" : "print file"} — exactly what you'll get`}
+                        </a>
                       )}
 
                       {!design ? (
@@ -1684,8 +1832,9 @@ export default function MerchandiseCreatePage() {
                             <button type="button" onClick={() => updateCartItemQty(item.id, -1)} disabled={item.quantity <= min}
                               className="w-6 h-6 rounded-full border border-ink/15 bg-cream flex items-center justify-center text-sm font-bold text-ink-muted hover:border-brand hover:text-brand transition disabled:opacity-30 disabled:cursor-not-allowed">−</button>
                             <span className="w-8 text-center text-xs font-black text-ink">{item.quantity}</span>
-                            <button type="button" onClick={() => updateCartItemQty(item.id, 1)}
-                              className="w-6 h-6 rounded-full border border-ink/15 bg-cream flex items-center justify-center text-sm font-bold text-ink-muted hover:border-brand hover:text-brand transition">+</button>
+                            <button type="button" onClick={() => updateCartItemQty(item.id, 1)} disabled={item.product.productType === "digital"}
+                              title={item.product.productType === "digital" ? "A download — one is all you need" : undefined}
+                              className="disabled:opacity-30 disabled:cursor-not-allowed w-6 h-6 rounded-full border border-ink/15 bg-cream flex items-center justify-center text-sm font-bold text-ink-muted hover:border-brand hover:text-brand transition">+</button>
                           </div>
                           <span className="text-sm font-black text-ink">₹{itemTotal.toLocaleString()}</span>
                         </div>

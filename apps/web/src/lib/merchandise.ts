@@ -21,6 +21,8 @@ export interface MerchandiseDesign {
   quantity: number;
   data: Record<string, unknown>;
   previewUrl: string | null;
+  /** The print-ready PDF (what a digital product downloads as, and what the printer gets). */
+  printFileUrl?: string | null;
   selectedVariants: Record<string, string> | null;
   createdAt: string;
   updatedAt: string;

@@ -65,4 +65,10 @@ export class CreateDesignDto {
   @IsOptional()
   @IsBoolean()
   showName?: boolean;
+
+  /** Posters: which of the story's pictures (its page number; 0 = the cover). */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  pageNumber?: number;
 }

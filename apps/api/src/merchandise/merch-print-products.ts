@@ -1,0 +1,250 @@
+import PDFDocument from 'pdfkit';
+
+/**
+ * Print-ready PDFs for the store's other products, made from a story's own pictures:
+ * posters (a page picture), certificates and labels (a cut-out character), sticker sheets (every
+ * character of the story) and the printed storybook (cover + every page with its text).
+ *
+ * Only PDF's built-in fonts (Helvetica / Times) are used, so the server needs no font files.
+ * Sizes are in PDF points (72 per inch).
+ */
+
+type Sharp = typeof import('sharp');
+function sharp(): Sharp {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require('sharp') as Sharp;
+}
+
+const BRAND = '#6D28D9';
+const INK = '#1E1B4B';
+const GOLD = '#D97706';
+
+const A4 = { w: 595.28, h: 841.89 };
+const A3 = { w: 841.89, h: 1190.55 };
+
+/** A character cut-out with its name. */
+export interface CastArt { name: string; png: Buffer }
+
+function newDoc(size: [number, number], title: string): { doc: PDFKit.PDFDocument; done: Promise<Buffer> } {
+  const doc = new PDFDocument({ size, margin: 0, autoFirstPage: true, info: { Title: title, Creator: 'HeroKids Universe' } });
+  const chunks: Buffer[] = [];
+  const done = new Promise<Buffer>((resolve, reject) => {
+    doc.on('data', (c: Buffer) => chunks.push(c));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+  });
+  return { doc, done };
+}
+
+/** A story picture as a print JPEG (smaller PDF than the raw PNG) — at most `maxPx` wide. */
+export async function asPrintJpeg(image: Buffer, maxPx = 2400): Promise<Buffer> {
+  return sharp()(image).resize({ width: maxPx, height: maxPx, fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 88 }).toBuffer();
+}
+
+/** A cut-out at a sensible size for small prints (stickers, labels), keeping its transparency. */
+export async function asSmallPng(png: Buffer, maxPx = 900): Promise<Buffer> {
+  return sharp()(png).resize({ width: maxPx, height: maxPx, fit: 'inside', withoutEnlargement: true }).png().toBuffer();
+}
+
+async function size(img: Buffer) {
+  const m = await sharp()(img).metadata();
+  return { w: m.width ?? 1, h: m.height ?? 1 };
+}
+
+/** An image already stored in the PDF (pdfkit's openImage — missing from its type definitions). */
+type Opened = { width: number; height: number };
+function openImage(doc: PDFKit.PDFDocument, img: Buffer): Opened {
+  return (doc as unknown as { openImage(b: Buffer): Opened }).openImage(img);
+}
+
+/**
+ * Draws an image as large as fits in the box, centred. Pass an image from doc.openImage() when the same
+ * picture is drawn many times (labels, stickers) — it is then stored in the PDF once, not every time.
+ */
+async function fitImage(doc: PDFKit.PDFDocument, img: Buffer | Opened, x: number, y: number, w: number, h: number) {
+  const s = Buffer.isBuffer(img) ? await size(img) : { w: img.width, h: img.height };
+  const scale = Math.min(w / s.w, h / s.h);
+  const dw = s.w * scale;
+  const dh = s.h * scale;
+  doc.image(img as Buffer, x + (w - dw) / 2, y + (h - dh) / 2, { width: dw, height: dh });
+}
+
+/** Text that never spills onto a new page: shrinks to fit one line in the width, then clips. */
+function line(doc: PDFKit.PDFDocument, text: string, x: number, y: number, w: number, opts: { font: string; size: number; color: string; min?: number; align?: 'left' | 'center' | 'right' }) {
+  doc.font(opts.font);
+  let fs = opts.size;
+  doc.fontSize(fs);
+  while (fs > (opts.min ?? 9) && doc.widthOfString(text) > w) doc.fontSize(--fs);
+  doc.fillColor(opts.color).text(text, x, y, { width: w, align: opts.align ?? 'center', lineBreak: false, height: fs * 1.3, ellipsis: true });
+}
+
+// ── Poster ───────────────────────────────────────────────────────────────────
+
+/**
+ * A3 (or A4) poster: the chosen story picture filling the page, a deep band at the bottom with the
+ * story title and "Starring {name}", and a thin frame.
+ */
+export async function buildPosterPdf(picture: Buffer, opts: { title: string; name?: string | null; size?: 'A3' | 'A4' }): Promise<Buffer> {
+  const page = opts.size === 'A4' ? A4 : A3;
+  const { doc, done } = newDoc([page.w, page.h], `${opts.title} — poster`);
+  const k = page.w / A3.w;
+  const band = 250 * k;
+  const img = await asPrintJpeg(picture, 3000);
+  const s = await size(img);
+  // Cover the area above the band, cropping the picture's sides if needed.
+  const areaH = page.h - band;
+  const scale = Math.max(page.w / s.w, areaH / s.h);
+  doc.save().rect(0, 0, page.w, areaH).clip();
+  doc.image(img, (page.w - s.w * scale) / 2, (areaH - s.h * scale) / 2, { width: s.w * scale, height: s.h * scale });
+  doc.restore();
+  doc.rect(0, areaH, page.w, band).fill(INK);
+  doc.rect(0, areaH, page.w, 6 * k).fill(GOLD);
+  line(doc, opts.title, 40 * k, areaH + 52 * k, page.w - 80 * k, { font: 'Helvetica-Bold', size: 54 * k, min: 22 * k, color: '#FFFFFF' });
+  if (opts.name) line(doc, `Starring ${opts.name}`, 40 * k, areaH + 130 * k, page.w - 80 * k, { font: 'Helvetica', size: 30 * k, color: '#FDE68A' });
+  line(doc, 'HEROKIDS UNIVERSE', 40 * k, areaH + 190 * k, page.w - 80 * k, { font: 'Helvetica-Bold', size: 14 * k, color: '#A78BFA' });
+  doc.lineWidth(3 * k).strokeColor('#FFFFFF').opacity(0.55).rect(18 * k, 18 * k, page.w - 36 * k, page.h - 36 * k).stroke().opacity(1);
+  doc.end();
+  return done;
+}
+
+// ── Certificate ──────────────────────────────────────────────────────────────
+
+/** A4 landscape certificate: double gold border, title, "Proudly presented to {name}", the story, the character. */
+export async function buildCertificatePdf(character: Buffer | null, opts: { name: string; title?: string | null; reason?: string | null; storyTitle?: string | null; date?: Date }): Promise<Buffer> {
+  const W = A4.h, H = A4.w;
+  const { doc, done } = newDoc([W, H], `${opts.name} — certificate`);
+  doc.rect(0, 0, W, H).fill('#FFFDF7');
+  doc.lineWidth(6).strokeColor(GOLD).rect(22, 22, W - 44, H - 44).stroke();
+  doc.lineWidth(1.5).strokeColor('#FCD34D').rect(34, 34, W - 68, H - 68).stroke();
+
+  const textW = character ? W * 0.62 : W - 160;
+  const x = character ? 70 : 80;
+  line(doc, 'HEROKIDS UNIVERSE', x, 70, textW, { font: 'Helvetica-Bold', size: 13, color: GOLD });
+  line(doc, opts.title?.trim() || 'Certificate of Heroism', x, 104, textW, { font: 'Times-Bold', size: 40, min: 20, color: INK });
+  doc.rect(x + textW / 2 - 60, 160, 120, 2).fill(GOLD);
+  line(doc, 'PROUDLY PRESENTED TO', x, 184, textW, { font: 'Helvetica', size: 12, color: '#6B7280' });
+  line(doc, opts.name, x, 212, textW, { font: 'Times-Bold', size: 52, min: 22, color: BRAND });
+  const reason = opts.reason?.trim() || (opts.storyTitle ? `for extraordinary courage in “${opts.storyTitle}”` : 'for extraordinary courage, kindness and adventure');
+  doc.font('Helvetica').fontSize(15).fillColor('#374151')
+    .text(reason, x, 300, { width: textW, align: 'center', height: 60, ellipsis: true });
+  const date = (opts.date ?? new Date()).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
+  doc.lineWidth(1).strokeColor('#9CA3AF').moveTo(x + 40, H - 120).lineTo(x + 220, H - 120).stroke();
+  doc.moveTo(x + textW - 220, H - 120).lineTo(x + textW - 40, H - 120).stroke();
+  line(doc, date, x + 40, H - 112, 180, { font: 'Helvetica', size: 11, color: '#6B7280' });
+  line(doc, 'The HeroKids Universe team', x + textW - 220, H - 112, 180, { font: 'Helvetica', size: 11, color: '#6B7280' });
+  if (character) await fitImage(doc, character, W * 0.66, 70, W * 0.28, H - 150);
+  doc.end();
+  return done;
+}
+
+// ── Sticker sheet ────────────────────────────────────────────────────────────
+
+/**
+ * A4 sheet of 12 round stickers (3 × 4): the story's characters, cut out, cycling through them, with
+ * each name under. Dashed circles are the cut lines.
+ */
+export async function buildStickerSheetPdf(cast: CastArt[], opts: { title?: string | null } = {}): Promise<Buffer> {
+  if (!cast.length) throw new Error('No characters to put on stickers');
+  const { doc, done } = newDoc([A4.w, A4.h], `${opts.title ?? 'HeroKids'} — stickers`);
+  const cols = 3, rows = 4, margin = 36, gap = 14;
+  const top = 64;
+  line(doc, opts.title ? `${opts.title} · stickers` : 'HeroKids stickers', margin, 26, A4.w - margin * 2, { font: 'Helvetica-Bold', size: 13, color: BRAND });
+  const cell = Math.min((A4.w - margin * 2 - gap * (cols - 1)) / cols, (A4.h - top - margin - gap * (rows - 1)) / rows);
+  const startX = (A4.w - (cell * cols + gap * (cols - 1))) / 2;
+  const small = await Promise.all(cast.map(async (c) => ({ name: c.name, png: openImage(doc, await asSmallPng(c.png, 700)) })));
+  const tints = ['#EDE9FE', '#FCE7F3', '#E0F2FE', '#FEF3C7', '#DCFCE7', '#FAE8FF'];
+  for (let i = 0; i < cols * rows; i++) {
+    const c = small[i % small.length];
+    const x = startX + (i % cols) * (cell + gap);
+    const y = top + Math.floor(i / cols) * (cell + gap);
+    const r = cell / 2;
+    doc.circle(x + r, y + r, r - 4).fill(tints[i % tints.length]);
+    doc.save().circle(x + r, y + r, r - 4).clip();
+    await fitImage(doc, c.png, x + cell * 0.14, y + cell * 0.06, cell * 0.72, cell * 0.7);
+    doc.restore();
+    doc.roundedRect(x + cell * 0.12, y + cell * 0.74, cell * 0.76, cell * 0.15, cell * 0.07).fill('#FFFFFF');
+    line(doc, c.name.toUpperCase(), x + cell * 0.14, y + cell * 0.765, cell * 0.72, { font: 'Helvetica-Bold', size: cell * 0.075, min: 6, color: INK });
+    doc.lineWidth(0.8).dash(3, { space: 3 }).strokeColor('#9CA3AF').circle(x + r, y + r, r - 1).stroke().undash();
+  }
+  doc.end();
+  return done;
+}
+
+// ── Name labels ──────────────────────────────────────────────────────────────
+
+/**
+ * A4 sheet of name labels with the character: pencil labels are small (3 × 10), school labels larger
+ * (2 × 6) with a second line (class / school). Dashed lines are the cut lines.
+ */
+export async function buildLabelsPdf(character: Buffer | null, opts: { name: string; line2?: string | null; kind: 'pencil' | 'school' }): Promise<Buffer> {
+  const { doc, done } = newDoc([A4.w, A4.h], `${opts.name} — ${opts.kind} labels`);
+  const [cols, rows] = opts.kind === 'pencil' ? [3, 10] : [2, 6];
+  const margin = 28, gap = 8;
+  const w = (A4.w - margin * 2 - gap * (cols - 1)) / cols;
+  const h = (A4.h - margin * 2 - gap * (rows - 1)) / rows;
+  const art = character ? openImage(doc, await asSmallPng(character, 500)) : null;
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const x = margin + col * (w + gap);
+      const y = margin + row * (h + gap);
+      doc.roundedRect(x, y, w, h, 8).fill((row + col) % 2 ? '#F5F3FF' : '#FFFBEB');
+      doc.lineWidth(0.6).dash(3, { space: 3 }).strokeColor('#A1A1AA').roundedRect(x, y, w, h, 8).stroke().undash();
+      const artW = art ? h * 0.8 : 0;
+      if (art) await fitImage(doc, art, x + 6, y + h * 0.1, artW, h * 0.8);
+      const tx = x + 10 + artW;
+      const tw = w - artW - 18;
+      const hasLine2 = opts.kind === 'school' && !!opts.line2?.trim();
+      line(doc, opts.name.toUpperCase(), tx, y + (hasLine2 ? h * 0.28 : h / 2 - h * 0.14), tw, { font: 'Helvetica-Bold', size: h * 0.26, min: 7, color: INK, align: 'left' });
+      if (hasLine2) line(doc, opts.line2!.trim(), tx, y + h * 0.58, tw, { font: 'Helvetica', size: h * 0.15, min: 6, color: '#6B7280', align: 'left' });
+    }
+  }
+  doc.end();
+  return done;
+}
+
+// ── Printed storybook ────────────────────────────────────────────────────────
+
+/**
+ * The printed book: square 8 × 8 in pages — a cover (picture + title + "Starring"), then each story page
+ * with its picture on top and its text below, page numbers at the foot.
+ */
+export async function buildStorybookPdf(opts: { title: string; heroName?: string | null; cover: Buffer | null; pages: Array<{ picture: Buffer | null; text: string }> }): Promise<Buffer> {
+  const S = 576;
+  const { doc, done } = newDoc([S, S], `${opts.title} — printed storybook`);
+  // Cover
+  doc.rect(0, 0, S, S).fill(INK);
+  if (opts.cover) {
+    const img = await asPrintJpeg(opts.cover, 2000);
+    doc.save().rect(0, 0, S, S * 0.74).clip();
+    await coverFill(doc, img, 0, 0, S, S * 0.74);
+    doc.restore();
+  }
+  doc.rect(0, S * 0.74, S, 4).fill(GOLD);
+  line(doc, opts.title, 30, S * 0.78, S - 60, { font: 'Helvetica-Bold', size: 30, min: 14, color: '#FFFFFF' });
+  if (opts.heroName) line(doc, `Starring ${opts.heroName}`, 30, S * 0.86, S - 60, { font: 'Helvetica', size: 16, color: '#FDE68A' });
+  line(doc, 'HEROKIDS UNIVERSE', 30, S * 0.93, S - 60, { font: 'Helvetica-Bold', size: 10, color: '#A78BFA' });
+
+  for (const [i, p] of opts.pages.entries()) {
+    doc.addPage({ size: [S, S], margin: 0 });
+    doc.rect(0, 0, S, S).fill('#FFFDF7');
+    const picH = S * 0.64;
+    if (p.picture) {
+      const img = await asPrintJpeg(p.picture, 1800);
+      doc.save().roundedRect(24, 24, S - 48, picH - 24, 14).clip();
+      await coverFill(doc, img, 24, 24, S - 48, picH - 24);
+      doc.restore();
+    }
+    doc.font('Times-Roman').fontSize(15).fillColor(INK)
+      .text(p.text.trim(), 40, picH + 18, { width: S - 80, height: S - picH - 60, align: 'left', lineGap: 3, ellipsis: true });
+    line(doc, String(i + 1), 0, S - 30, S, { font: 'Helvetica', size: 10, color: '#9CA3AF' });
+  }
+  doc.end();
+  return done;
+}
+
+/** Fills the box with the picture, cropping what doesn't fit (like CSS object-fit: cover). Clip first. */
+async function coverFill(doc: PDFKit.PDFDocument, img: Buffer, x: number, y: number, w: number, h: number) {
+  const s = await size(img);
+  const scale = Math.max(w / s.w, h / s.h);
+  doc.image(img, x + (w - s.w * scale) / 2, y + (h - s.h * scale) / 2, { width: s.w * scale, height: s.h * scale });
+}

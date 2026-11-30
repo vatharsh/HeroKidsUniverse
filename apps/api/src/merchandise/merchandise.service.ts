@@ -38,9 +38,35 @@ import { isSandboxFor } from '../common/sandbox';
 import { UploadService } from '../upload/upload.service';
 import { CatalogProductType, Product } from './catalog/product.entity';
 import { buildShirtPrintPdf, cutOutCharacter, nameColorFor } from './merch-print';
+import { asPrintJpeg, buildCertificatePdf, buildLabelsPdf, buildPosterPdf, buildStickerSheetPdf, buildStorybookPdf } from './merch-print-products';
 
 /** The T-shirt product: printed with a character from one of the hero's stories. */
 export const SHIRT_SLUG = 'hero_apparel';
+
+/**
+ * How each store product is made from a story. Every one starts from a story the parent picks:
+ * - character: they also pick one of its characters (shirt, certificate, labels)
+ * - picture:   they pick one of its pictures (posters)
+ * - story:     the whole story (sticker sheet = all its characters; printed book = all its pages)
+ */
+export type PrintKind = 'shirt' | 'certificate' | 'pencil' | 'school' | 'poster' | 'stickers' | 'book';
+export const PRINT_KIND: Record<string, PrintKind> = {
+  hero_apparel: 'shirt',
+  hero_certificate_pdf: 'certificate',
+  pencil_labels: 'pencil',
+  school_labels: 'school',
+  hero_poster_pdf: 'poster',
+  hero_poster: 'poster',
+  printed_hero_poster: 'poster',
+  printed_story_cover_poster: 'poster',
+  sticker_sheet_pdf: 'stickers',
+  sticker_sheet: 'stickers',
+  printed_storybook: 'book',
+};
+const CHARACTER_KINDS: PrintKind[] = ['shirt', 'certificate', 'pencil', 'school'];
+
+/** A picture from the story for a poster: the cover (page 0) or a page's picture. */
+type StoryPicture = { pageNumber: number; sourceUrl: string };
 
 /** Shirt colours (catalogue values) → hex, for the name colour on the print. */
 const SHIRT_HEX: Record<string, string> = { white: '#FFFFFF', black: '#111111', purple: '#7C3AED', sky_blue: '#0EA5E9', yellow: '#F59E0B' };
@@ -119,14 +145,18 @@ export class MerchandiseService {
     if (!dto.heroId && !dto.storyId && !dto.characterId) {
       throw new BadRequestException('Select at least a hero, character, or story for the design');
     }
-    if (product.id === SHIRT_SLUG && !dto.storyId) {
-      throw new BadRequestException('Pick the story whose character goes on the T-shirt');
-    }
+    const kind = PRINT_KIND[product.id] ?? null;
+    if (kind && !dto.storyId) throw new BadRequestException('Pick the story this is made from');
 
     const context = await this.loadOwnedAssets(userId, dto.universeId, dto.storyId, dto.heroId, dto.characterId);
-    const shirtArt = product.id === SHIRT_SLUG ? pickShirtArt(context, dto.castName) : null;
+    const art = kind && CHARACTER_KINDS.includes(kind) ? pickShirtArt(context, dto.castName) : null;
+    const picture = kind === 'poster' ? pickStoryPicture(context.story, dto.pageNumber) : null;
+    if (kind === 'book' && !context.story?.pages?.some((p) => p.imageUrl)) throw new BadRequestException('This story has no pictures to print yet');
     const selectedVariants = cleanVariants(dto.selectedVariants);
-    const printName = product.id === SHIRT_SLUG && dto.showName !== false ? (dto.printName?.trim() || null) : null;
+    const printName = kind && dto.showName !== false ? (dto.printName?.trim() || null) : null;
+    if ((kind === 'certificate' || kind === 'pencil' || kind === 'school') && !printName) {
+      throw new BadRequestException('Add the name to print');
+    }
     const design = this.designsRepository.create({
       userId,
       productId: product.id,
@@ -153,7 +183,9 @@ export class MerchandiseService {
         themeColor: dto.themeColor?.trim() || null,
         quantity: dto.quantity ?? 1,
         selectedVariants,
-        shirtArt,
+        printKind: kind,
+        shirtArt: art,
+        picture,
         printName,
         universe: context.universe
           ? { id: context.universe.id, name: context.universe.name, heroTitle: context.universe.heroTitle, tagline: context.universe.tagline }
@@ -179,9 +211,9 @@ export class MerchandiseService {
     const design = await this.getOwnedDesign(userId, designId);
     const product = await this.resolveProduct(design.productId);
     const context = await this.getDesignContext(design);
-    if (product.id === SHIRT_SLUG) {
-      return this.serializeDesign(await this.buildShirtFiles(design), context);
-    }
+    const kind = PRINT_KIND[product.id];
+    if (kind === 'shirt') return this.serializeDesign(await this.buildShirtFiles(design), context);
+    if (kind) return this.serializeDesign(await this.buildProductFiles(design, kind, context), context);
     const preview = await this.buildPreviewDataUrl(product, design, context);
 
     design.previewUrl = preview.previewUrl;
@@ -517,6 +549,71 @@ export class MerchandiseService {
     return this.designsRepository.save(design);
   }
 
+  /**
+   * Every other product's files: a preview picture (shown on the order) and the print-ready PDF — which
+   * is also what a parent downloads for digital products.
+   */
+  private async buildProductFiles(design: MerchandiseDesign, kind: PrintKind, context: OwnedAssetContext): Promise<MerchandiseDesign> {
+    const story = context.story;
+    if (!story) throw new BadRequestException('The story for this design is gone — pick another');
+    const name = (design.data?.printName as string | null | undefined) ?? null;
+    const title = design.titleText?.trim() || null;
+    const line2 = design.subtitle?.trim() || null;
+    const characterPng = async () => {
+      const art = design.data?.shirtArt as ShirtArt | undefined;
+      if (!art?.sourceUrl) throw new BadRequestException('This design has no character picked — choose one again');
+      const source = await this.uploads.readOwnImage(art.sourceUrl);
+      return art.kind === 'sheet' ? cutOutCharacter(source) : source;
+    };
+
+    let preview: Buffer;
+    let pdf: Buffer;
+    if (kind === 'certificate') {
+      preview = await characterPng();
+      pdf = await buildCertificatePdf(preview, { name: name ?? 'Hero', title, reason: line2, storyTitle: story.title });
+    } else if (kind === 'pencil' || kind === 'school') {
+      preview = await characterPng();
+      pdf = await buildLabelsPdf(preview, { name: name ?? 'Hero', line2, kind });
+    } else if (kind === 'poster') {
+      const pic = design.data?.picture as StoryPicture | undefined;
+      if (!pic?.sourceUrl) throw new BadRequestException('This design has no picture picked — choose one again');
+      const source = await this.uploads.readOwnImage(pic.sourceUrl);
+      preview = await asPrintJpeg(source, 1200);
+      pdf = await buildPosterPdf(source, { title: title ?? story.title ?? 'My HeroKids adventure', name });
+    } else if (kind === 'stickers') {
+      const sheets = Object.entries(story.storyVisualState?.castSheets ?? {});
+      const cast = sheets.length
+        ? await Promise.all(sheets.map(async ([castName, url]) => ({ name: castName, png: await cutOutCharacter(await this.uploads.readOwnImage(url)) })))
+        : [context.hero, context.character].filter((c): c is NonNullable<typeof c> => !!c?.avatarUrl)
+            .map((c) => ({ name: c.name ?? 'Hero', url: c.avatarUrl! }));
+      const art = await Promise.all(cast.map(async (c) => ('png' in c ? c : { name: c.name, png: await this.uploads.readOwnImage(c.url) })));
+      if (!art.length) throw new BadRequestException('This story has no character pictures for stickers yet');
+      preview = art[0].png;
+      pdf = await buildStickerSheetPdf(art, { title: story.title });
+    } else {
+      const pages = [...(story.pages ?? [])].sort((a, b) => a.pageNumber - b.pageNumber);
+      const read = async (url?: string | null) => (url ? this.uploads.readOwnImage(url).catch(() => null) : null);
+      const coverUrl = story.coverImageUrl ?? pages.find((p) => p.imageUrl)?.imageUrl ?? null;
+      const cover = await read(coverUrl);
+      pdf = await buildStorybookPdf({
+        title: title ?? story.title ?? 'My HeroKids adventure',
+        heroName: name ?? context.hero?.name ?? null,
+        cover,
+        pages: await Promise.all(pages.map(async (p) => ({ picture: await read(p.imageUrl), text: p.finalNarrationText?.trim() || p.text || '' }))),
+      });
+      preview = cover ? await asPrintJpeg(cover, 1200) : Buffer.alloc(0);
+    }
+
+    const ext = kind === 'poster' || kind === 'book' ? 'jpg' : 'png';
+    const [artUrl, printUrl] = await Promise.all([
+      preview.length ? this.uploads.uploadMerchFile(design.id, preview, 'art', ext === 'jpg' ? 'jpg' : 'png') : Promise.resolve(null),
+      this.uploads.uploadMerchFile(design.id, pdf, 'print', 'pdf'),
+    ]);
+    design.previewUrl = artUrl;
+    design.data = { ...(design.data ?? {}), printFileUrl: printUrl, previewGeneratedAt: new Date().toISOString() };
+    return this.designsRepository.save(design);
+  }
+
   private async ensureMerchandiseEnabled() {
     await this.store.assertEnabled();
   }
@@ -787,6 +884,19 @@ export function pickShirtArt(context: OwnedAssetContext, castName?: string): Shi
   const name = context.character?.name ?? context.hero?.name ?? 'Hero';
   if (!avatar) throw new BadRequestException('This story has no character pictures to print yet');
   return { kind: 'avatar', castName: name, sourceUrl: avatar };
+}
+
+/** The poster picture: page N's picture (0 or none = the cover, else the first picture). */
+export function pickStoryPicture(story: Story | null, pageNumber?: number): StoryPicture {
+  const pages = [...(story?.pages ?? [])].filter((p) => p.imageUrl).sort((a, b) => a.pageNumber - b.pageNumber);
+  if (pageNumber) {
+    const page = pages.find((p) => p.pageNumber === pageNumber);
+    if (!page) throw new BadRequestException('That picture isn\'t in this story');
+    return { pageNumber, sourceUrl: page.imageUrl! };
+  }
+  const cover = story?.coverImageUrl ?? pages[0]?.imageUrl;
+  if (!cover) throw new BadRequestException('This story has no pictures to print yet');
+  return { pageNumber: 0, sourceUrl: cover };
 }
 
 /** Keeps only short string keys and values (size, colour, placement…). */

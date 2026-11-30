@@ -157,8 +157,8 @@ export class UploadService implements OnApplicationBootstrap {
   }
 
   /** Merchandise print files (T-shirt artwork PNG and the printer's PDF) for one design. */
-  async uploadMerchFile(designId: string, buffer: Buffer, kind: 'art' | 'print', ext: 'png' | 'pdf'): Promise<string> {
-    const contentType = ext === 'pdf' ? 'application/pdf' : 'image/png';
+  async uploadMerchFile(designId: string, buffer: Buffer, kind: 'art' | 'print', ext: 'png' | 'jpg' | 'pdf'): Promise<string> {
+    const contentType = ext === 'pdf' ? 'application/pdf' : ext === 'jpg' ? 'image/jpeg' : 'image/png';
     const randomId = randomUUID();
     if (this.useR2) {
       const key = `merch/${designId}/${kind}-${randomId}.${ext}`;

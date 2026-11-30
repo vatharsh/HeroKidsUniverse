@@ -10,7 +10,7 @@ import { ProductAttributeValue } from '../catalog/product-attribute-value.entity
 import { ProductCategory } from '../catalog/product-category.entity';
 import { CatalogProductType, Product } from '../catalog/product.entity';
 import { MerchandiseDesign } from '../merchandise-design.entity';
-import { SHIRT_SLUG } from '../merchandise.service';
+import { PRINT_KIND, SHIRT_SLUG } from '../merchandise.service';
 import { OrderStatusHistory } from '../order-status-history.entity';
 import { PaymentMethod } from '../order.entity';
 import { OrderPaymentDetail, OrderPaymentTransactionType } from '../payments/order-payment-detail.entity';
@@ -167,15 +167,22 @@ export class OrderV2Service {
           designsById.set(item.designId, design);
         }
 
-        if (product.slug === SHIRT_SLUG) {
-          // A T-shirt is printed from its design's PDF; the name colour on it was chosen for the shirt colour.
+        if (PRINT_KIND[product.slug]) {
+          // Made from its design's PDF — the design must be finished (previewed) first.
           const printFile = design?.data?.printFileUrl;
-          if (!design || typeof printFile !== 'string') throw new BadRequestException('Finish the T-shirt design (preview it) before ordering');
-          const designColor = (design.data?.selectedVariants as Record<string, string> | undefined)?.color;
+          if (!design || typeof printFile !== 'string') throw new BadRequestException('Finish the design (preview it) before ordering');
+        }
+        if (product.slug === SHIRT_SLUG) {
+          // The name colour on a T-shirt print was chosen for the shirt colour.
+          const designColor = (design?.data?.selectedVariants as Record<string, string> | undefined)?.color;
           if (designColor && selectedAttributes.color && designColor !== selectedAttributes.color) {
             throw new BadRequestException('The T-shirt colour changed after the preview — preview it again');
           }
         }
+
+        // A digital product is one download — buying it twice gives the same file, so it's always quantity 1.
+        if (product.productType === CatalogProductType.Digital) item.quantity = 1;
+        if (!(item.quantity >= 1 && item.quantity <= 50)) throw new BadRequestException('Quantity must be between 1 and 50');
 
         normalizedItems.push({ product, category: categoriesById.get(product.categoryId) ?? null, selections: resolvedSelections, design, item });
       }
@@ -280,9 +287,10 @@ export class OrderV2Service {
           storyId: row.item.storyId ?? null,
           universeId: row.item.universeId ?? null,
           previewUrl: row.design?.previewUrl ?? null,
-          printFileUrl: row.product.productType === CatalogProductType.Physical
-            ? (typeof row.design?.data?.printFileUrl === 'string' ? row.design.data.printFileUrl : row.design?.previewUrl ?? null)
-            : null,
+          // Physical: what the printer gets. Digital: what the parent downloads once the order is paid.
+          printFileUrl: typeof row.design?.data?.printFileUrl === 'string'
+            ? row.design.data.printFileUrl
+            : row.product.productType === CatalogProductType.Physical ? row.design?.previewUrl ?? null : null,
           metadataJson: {
             selectedAttributes: row.item.selectedAttributes ?? {},
           },
@@ -369,8 +377,11 @@ export class OrderV2Service {
     const detail = await this.getOrderDetail(orderId, userId, false);
     // Parents see their own order, not our internal notes or the influencer's commission.
     const { adminNotes: _notes, influencerId: _inf, influencerCommissionRate: _rate, influencerCommissionAmount: _amount, ...visible } = detail;
+    // Downloads (the PDFs) only once paid — and not after a cancellation or full refund.
+    const canDownload = ![CommerceOrderStatus.PendingPayment, CommerceOrderStatus.Cancelled, CommerceOrderStatus.Failed, CommerceOrderStatus.Refunded].includes(detail.status);
     return {
       ...visible,
+      items: detail.items.map((item) => ({ ...item, printFileUrl: canDownload ? item.printFileUrl : null })),
       statusHistory: parentTimeline(detail.status, detail.statusHistory),
       title: creditPackName(detail),
       invoice: await this.invoiceBlock(detail),

@@ -38,7 +38,7 @@ function AvatarCircle({ url, size = 80, className }: { url?: string | null; size
       style={{ width: size, height: size }}
     >
       {url ? (
-        <img src={url} alt="avatar" className="w-full h-full object-cover" />
+        <img src={resolveMediaUrl(url)} alt="avatar" className="w-full h-full object-cover" />
       ) : (
         <span style={{ fontSize: size * 0.45 }}>🦸</span>
       )}
@@ -60,7 +60,7 @@ function PosterMockup({ avatarUrl, storyCoverUrl, heroName, storyTitle, customTi
     >
       {/* Cover image as bg */}
       {storyCoverUrl && (
-        <img src={storyCoverUrl} alt="cover" className="absolute inset-0 w-full h-full object-cover" />
+        <img src={resolveMediaUrl(storyCoverUrl)} alt="cover" className="absolute inset-0 w-full h-full object-cover" />
       )}
       {/* Gradient overlay */}
       <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent" />
@@ -165,7 +165,7 @@ function StickerSheetMockup({ avatarUrl, heroName }: ProductMockupProps) {
             STICKER_COLORS[i % STICKER_COLORS.length],
           )}>
             {avatarUrl ? (
-              <img src={avatarUrl} alt={name} className="w-[55%] h-[55%] rounded-full object-cover border-2 border-white/60" />
+              <img src={resolveMediaUrl(avatarUrl)} alt={name} className="w-[55%] h-[55%] rounded-full object-cover border-2 border-white/60" />
             ) : (
               <span className="text-lg">🦸</span>
             )}
@@ -273,7 +273,7 @@ function PencilLabelsMockup({ avatarUrl, heroName, customTitle }: ProductMockupP
           className="flex items-center gap-2 bg-gradient-to-r from-violet-50 to-brand-50 border border-violet-200/60 rounded-lg px-2 py-1 flex-shrink-0"
         >
           {avatarUrl ? (
-            <img src={avatarUrl} alt={name} className="w-5 h-5 rounded-full object-cover border border-white shadow-sm flex-shrink-0" />
+            <img src={resolveMediaUrl(avatarUrl)} alt={name} className="w-5 h-5 rounded-full object-cover border border-white shadow-sm flex-shrink-0" />
           ) : (
             <span className="text-sm flex-shrink-0">🦸</span>
           )}
@@ -299,7 +299,7 @@ function SchoolLabelsMockup({ avatarUrl, heroName, customTitle, customSubtitle }
         {labels.map((_, i) => (
           <div key={i} className="flex items-center gap-1.5 bg-sky-50 border border-sky-200/60 rounded-lg px-2 py-1.5">
             {avatarUrl ? (
-              <img src={avatarUrl} alt={name} className="w-6 h-6 rounded-full object-cover border border-white shadow-sm flex-shrink-0" />
+              <img src={resolveMediaUrl(avatarUrl)} alt={name} className="w-6 h-6 rounded-full object-cover border border-white shadow-sm flex-shrink-0" />
             ) : (
               <span className="text-sm flex-shrink-0">📚</span>
             )}
@@ -342,7 +342,7 @@ function StorybookMockup({ avatarUrl, storyCoverUrl, heroName, storyTitle, custo
           style={{ background: bg }}
         >
           {storyCoverUrl && (
-            <img src={storyCoverUrl} alt="cover" className="absolute inset-0 w-full h-full object-cover" />
+            <img src={resolveMediaUrl(storyCoverUrl)} alt="cover" className="absolute inset-0 w-full h-full object-cover" />
           )}
           <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
 
