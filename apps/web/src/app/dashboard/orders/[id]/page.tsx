@@ -109,7 +109,7 @@ export default function OrderDetailPage() {
     attributes: Array<{ attributeNameSnapshot: string; values: Array<{ attributeLabelSnapshot: string; priceModifierSnapshot: number }> }>;
   }> | undefined;
 
-  const paymentSummary = order?.paymentSummary as { paymentStatus: string; totalPaidAmount: number; paymentMethodSummary: string } | null;
+  const paymentSummary = order?.paymentSummary as { paymentStatus: string; totalPaidAmount: number; totalRefundedAmount?: number; paymentMethodSummary: string } | null;
   const isPhysical = order?.orderType === "physical" || order?.orderType === "mixed";
 
   if (authLoading) {
@@ -259,7 +259,7 @@ export default function OrderDetailPage() {
 
               <div className="mt-4 rounded-xl border border-ink/8 bg-ink/[0.02] p-3 space-y-1.5 text-xs">
                 <div className="flex items-center justify-between text-ink-muted">
-                  <span>Subtotal</span>
+                  <span>Items</span>
                   <span className="font-semibold">₹{Math.round(Number(order.subtotalAmount)).toLocaleString()}</span>
                 </div>
                 {Number(order.discountAmount) > 0 && (
@@ -284,14 +284,29 @@ export default function OrderDetailPage() {
                     <span className="font-semibold">₹{Math.round(Number(order.shippingAmount)).toLocaleString()}</span>
                   </div>
                 )}
-                <div className="flex items-center justify-between text-ink-muted">
-                  <span>GST @ 18%</span>
-                  <span className="font-semibold">₹{Math.round(Number(order.taxAmount)).toLocaleString()}</span>
-                </div>
                 <div className="flex items-center justify-between font-bold text-ink pt-1 border-t border-ink/8">
-                  <span>Total</span>
+                  <span>Total (incl. GST)</span>
                   <span className="text-base">₹{Number(order.totalAmount).toLocaleString()}</span>
                 </div>
+                {/* Prices include GST — these two lines are inside the total, not added to it. */}
+                {Number(order.taxAmount) > 0 && (
+                  <>
+                    <div className="flex items-center justify-between text-ink-muted">
+                      <span>of which GST @ {Number(order.invoice?.rate ?? 18)}%</span>
+                      <span>₹{Number(order.taxAmount).toLocaleString("en-IN", { maximumFractionDigits: 2 })}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-ink-muted">
+                      <span>Base price (excl. GST)</span>
+                      <span>₹{(Number(order.totalAmount) - Number(order.taxAmount)).toLocaleString("en-IN", { maximumFractionDigits: 2 })}</span>
+                    </div>
+                  </>
+                )}
+                {Number(paymentSummary?.totalRefundedAmount ?? 0) > 0 && (
+                  <div className="flex items-center justify-between font-semibold text-emerald-700 pt-1 border-t border-ink/8">
+                    <span>Refunded</span>
+                    <span>−₹{Number(paymentSummary?.totalRefundedAmount).toLocaleString("en-IN")}</span>
+                  </div>
+                )}
                 {paymentSummary && (
                   <div className="flex items-center justify-between text-ink-muted pt-1 border-t border-ink/8">
                     <span>Payment</span>
