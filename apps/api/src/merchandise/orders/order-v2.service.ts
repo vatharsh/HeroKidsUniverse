@@ -1,10 +1,8 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, Repository } from 'typeorm';
+import { DataSource, In, Not, Repository } from 'typeorm';
 
 import { PlatformSetting } from '../../admin/platform-setting.entity';
-import { InfluencerCommission } from '../../influencers/influencer-commission.entity';
-import { CouponType } from '../../influencers/influencer-coupon-code.entity';
 import { InfluencersService } from '../../influencers/influencers.service';
 import { User } from '../../users/user.entity';
 import { ProductAttribute } from '../catalog/product-attribute.entity';
@@ -24,6 +22,7 @@ import { OrderItemAttribute } from './order-item-attribute.entity';
 import { OrderItemAttributeValue } from './order-item-attribute-value.entity';
 import { OrderItem } from './order-item.entity';
 import { StoreAvailabilityService } from '../store-availability.service';
+import { MerchPaymentsService } from './merch-payments.service';
 import { isSandboxFor } from '../../common/sandbox';
 
 /** Pack name for credit-pack orders (they have no order items), from the note written at purchase. */
@@ -68,12 +67,17 @@ export class OrderV2Service {
     @InjectRepository(PlatformSetting)
     private readonly settingsRepo: Repository<PlatformSetting>,
     private readonly store: StoreAvailabilityService,
+    private readonly merchPayments: MerchPaymentsService,
   ) {}
 
+  /**
+   * Store checkout: prices the cart and saves the order as "pending payment" with a Razorpay order for its
+   * total (MerchPaymentsService marks it paid). A free order (coupon covered it all) is paid straight away.
+   * Credit-pack purchases create their orders in CreditPacksService.
+   */
   async createOrder(userId: string, dto: CreateOrderV2Dto) {
-    // Merch checkout only — credit-pack purchases create their orders in CreditPacksService.
     await this.store.assertEnabled();
-    return this.dataSource.transaction(async (manager) => {
+    const created = await this.dataSource.transaction(async (manager) => {
       const productSlugs = dto.items.map((item) => item.productSlug);
       const products = await manager.find(Product, {
         where: { slug: In(productSlugs), isDeleted: false, isActive: true },
@@ -202,7 +206,7 @@ export class OrderV2Service {
         isSandbox: await isSandboxFor(manager.connection, userId),
         orderNumber: await this.generateOrderNumber(manager),
         orderType,
-        status: CommerceOrderStatus.Paid,
+        status: CommerceOrderStatus.PendingPayment,
         subtotalAmount,
         discountAmount,
         couponCode: couponResult?.valid ? couponResult.code ?? null : null,
@@ -221,7 +225,7 @@ export class OrderV2Service {
         customerName: dto.customerName ?? null,
         customerEmail: dto.customerEmail ?? null,
         customerPhone: dto.customerPhone ?? null,
-        paymentMethod: dto.paymentMethod,
+        paymentMethod: null,
         shippingName: dto.shippingName ?? null,
         shippingPhone: dto.shippingPhone ?? dto.customerPhone ?? null,
         shippingAddressLine1: dto.shippingAddressLine1 ?? null,
@@ -282,67 +286,62 @@ export class OrderV2Service {
 
       const paymentSummary = await manager.save(OrderPaymentSummary, manager.create(OrderPaymentSummary, {
         orderId: order.id,
-        paymentStatus: OrderPaymentState.Paid,
-        totalPaidAmount: totalAmount,
+        paymentStatus: OrderPaymentState.Pending,
+        totalPaidAmount: 0,
         totalRefundedAmount: 0,
-        outstandingAmount: 0,
+        outstandingAmount: totalAmount,
         currency: 'INR',
-        paymentMethodSummary: dto.paymentMethod.toUpperCase(),
+        paymentMethodSummary: 'RAZORPAY',
       }));
 
       await manager.save(OrderPaymentDetail, manager.create(OrderPaymentDetail, {
         orderId: order.id,
         paymentSummaryId: paymentSummary.id,
         transactionType: OrderPaymentTransactionType.Payment,
-        paymentProvider: 'manual',
-        paymentMethod: dto.paymentMethod,
+        paymentProvider: 'razorpay',
+        paymentMethod: 'razorpay',
         transactionId: null,
         providerReference: null,
         amount: totalAmount,
         currency: 'INR',
-        status: 'success',
-        rawResponseJson: { mocked: true },
+        status: 'created',
+        rawResponseJson: null,
       }));
 
       await manager.save(OrderStatusHistory, manager.create(OrderStatusHistory, {
         orderId: order.id,
         oldStatus: null,
-        newStatus: CommerceOrderStatus.Paid,
-        note: 'Order created',
+        newStatus: CommerceOrderStatus.PendingPayment,
+        note: 'Order placed — waiting for payment',
         changedByUserId: userId,
       }));
 
-      if (couponResult?.valid && order.couponCodeId) {
-        if (order.influencerId && couponResult.couponType !== CouponType.Platform) {
-          await this.influencersService.createCommissionForOrder({
-            influencerId: order.influencerId,
-            couponCodeId: order.couponCodeId,
-            orderId: order.id,
-            orderNumber: order.orderNumber,
-            userId,
-            subtotalAmount,
-            orderTotal: totalAmount,
-            discountAmount,
-            shippingAmount: 0,
-            taxAmount: Number(order.taxAmount),
-          });
-          const commission = await manager.findOneByOrFail(InfluencerCommission, { orderId: order.id });
-          const refreshedOrder = await manager.findOneByOrFail(Order, { id: order.id });
-          refreshedOrder.influencerCommissionRate = Number(commission.commissionRate);
-          refreshedOrder.influencerCommissionAmount = Number(commission.commissionAmount);
-          await manager.save(Order, refreshedOrder);
-        } else {
-          // Platform coupon: record usage and increment usageCount (no commission)
-          await this.influencersService.recordCouponUsageForOrder(order.couponCodeId, userId, order.id);
-        }
-      }
-
-      return this.getOrderDetail(order.id, userId, false, manager);
+      // Razorpay can't take less than ₹1: a coupon that covers (almost) everything makes the order free.
+      const payment = totalAmount >= 1 ? await this.merchPayments.startPayment(manager, order) : null;
+      return { orderId: order.id, payment };
     });
+
+    if (!created.payment) await this.merchPayments.markFree(created.orderId);
+    const detail = await this.getMyOrder(userId, created.orderId);
+    return { ...detail, payment: created.payment };
+  }
+
+  /** Browser came back from Razorpay with a signed payment. */
+  verifyPayment(userId: string, orderId: string, body: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string }) {
+    return this.merchPayments.verify(userId, orderId, body);
+  }
+
+  /** "Pay now" again for an order the parent left at the payment step. */
+  async retryPayment(userId: string, orderId: string) {
+    const order = await this.ordersRepo.findOne({ where: { id: orderId, userId, isDeleted: false } });
+    if (!order) throw new NotFoundException('Order not found');
+    if (order.status !== CommerceOrderStatus.PendingPayment) throw new BadRequestException('This order is not waiting for payment');
+    return this.dataSource.transaction((manager) => this.merchPayments.startPayment(manager, order));
   }
 
   async listMyOrders(userId: string) {
-    return this.listOrders({ userId, includeDeleted: false });
+    // Orders left at the payment step aren't purchases yet — parents see what they've paid for.
+    return this.listOrders({ userId, includeDeleted: false, hidePending: true });
   }
 
   async getMyOrder(userId: string, orderId: string) {
@@ -427,13 +426,14 @@ export class OrderV2Service {
     return { summary, details };
   }
 
-  private async listOrders(input: { userId?: string; status?: string; includeDeleted?: boolean; page?: number; limit?: number }) {
+  private async listOrders(input: { userId?: string; status?: string; includeDeleted?: boolean; hidePending?: boolean; page?: number; limit?: number }) {
     const page = Math.max(1, input.page ?? 1);
     const limit = Math.max(1, input.limit ?? 20);
     const where: Record<string, unknown> = {};
     if (!input.includeDeleted) where.isDeleted = false;
     if (input.userId) where.userId = input.userId;
     if (input.status) where.status = input.status;
+    else if (input.hidePending) where.status = Not(CommerceOrderStatus.PendingPayment);
 
     const [orders, total] = await this.ordersRepo.findAndCount({
       where,

@@ -9,7 +9,8 @@ import Footer from "@/components/layout/Footer";
 import Navbar from "@/components/layout/Navbar";
 import Breadcrumb from "@/components/shared/Breadcrumb";
 import { useAuth } from "@/contexts/AuthContext";
-import { fetchOrderV2Detail, type OrderV2Detail } from "@/lib/merchandise";
+import { fetchOrderV2Detail, retryOrderPayment, verifyOrderPayment, type OrderV2Detail } from "@/lib/merchandise";
+import { payWithRazorpay } from "@/lib/razorpay-checkout";
 import { resolveMediaUrl } from "@/lib/media-url";
 import { cn } from "@/lib/utils";
 
@@ -52,6 +53,30 @@ export default function OrderDetailPage() {
   const [order, setOrder] = useState<OrderV2Detail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [paying, setPaying] = useState(false);
+  const [payError, setPayError] = useState("");
+
+  /** An order left at the payment step: open Razorpay again for it. */
+  async function payNow() {
+    if (!order) return;
+    setPaying(true);
+    setPayError("");
+    try {
+      const start = await retryOrderPayment(order.id);
+      const paid = await payWithRazorpay({
+        keyId: start.keyId, razorpayOrderId: start.razorpayOrderId, amount: start.amount, currency: start.currency,
+        description: `Order ${order.orderNumber}`,
+        prefill: { name: order.customerName ?? undefined, email: order.customerEmail ?? undefined },
+      });
+      if (!paid) return;
+      await verifyOrderPayment(order.id, paid);
+      setOrder(await fetchOrderV2Detail(order.id));
+    } catch (err) {
+      setPayError(err instanceof Error ? err.message : "Payment failed");
+    } finally {
+      setPaying(false);
+    }
+  }
 
   useEffect(() => {
     if (authLoading) return;
@@ -143,6 +168,16 @@ export default function OrderDetailPage() {
                   {statusLabel(order.status)}
                 </span>
               </div>
+              {order.status === "pending_payment" && (
+                <div className="mb-5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+                  <p className="text-sm text-amber-800">This order isn&apos;t paid yet — we start on it as soon as it is.</p>
+                  <button type="button" onClick={() => void payNow()} disabled={paying}
+                    className="rounded-full bg-brand px-5 py-2 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-50">
+                    {paying ? "Opening…" : `Pay ₹${Number(order.totalAmount).toLocaleString()} now`}
+                  </button>
+                  {payError && <p className="w-full text-xs text-red-600">{payError}</p>}
+                </div>
+              )}
 
               <div className="space-y-3">
                 {(items ?? []).map((item) => {

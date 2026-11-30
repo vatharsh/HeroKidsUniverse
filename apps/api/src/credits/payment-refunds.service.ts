@@ -9,6 +9,7 @@ import { refundIssuedEmail } from '../mail/payment-receipt-email';
 import { OrderStatusHistory } from '../merchandise/order-status-history.entity';
 import { CommerceOrderStatus, CommerceOrderType, Order } from '../merchandise/orders/order.entity';
 import { User } from '../users/user.entity';
+import { MerchPaymentsService } from '../merchandise/orders/merch-payments.service';
 import { CreditPacksService } from './credit-packs.service';
 import { CreditTransaction, CreditTransactionReason } from './credit-transaction.entity';
 
@@ -48,6 +49,7 @@ export class PaymentRefundsService {
     private readonly influencersService: InfluencersService,
     private readonly creditPacks: CreditPacksService,
     @Optional() private readonly mail?: MailService,
+    @Optional() private readonly merch?: MerchPaymentsService,
   ) {}
 
   private get razorpay(): Razorpay {
@@ -63,6 +65,7 @@ export class PaymentRefundsService {
   }
 
   async preview(orderId: string): Promise<RefundPreview> {
+    if (this.merch && (await this.isStoreOrder(orderId))) return this.merch.refundPreview(orderId);
     const { order, purchase, paymentId } = await this.load(this.dataSource.manager, orderId);
     const user = await this.dataSource.getRepository(User).findOneOrFail({ where: { id: order.userId } });
     const granted = grantedBy(purchase);
@@ -96,6 +99,7 @@ export class PaymentRefundsService {
 
   /** Admin button: refund through Razorpay, then apply it here (the webhook for this refund is then a no-op). */
   async refund(orderId: string, amount: number, adminId: string | null, note?: string) {
+    if (this.merch && (await this.isStoreOrder(orderId))) return this.merch.refund(orderId, amount, adminId, note);
     const p = await this.preview(orderId);
     if (!p.refundable) throw new BadRequestException(p.reason ?? 'This order cannot be refunded');
     const value = round2(Number(amount));
@@ -223,17 +227,25 @@ export class PaymentRefundsService {
         payment?: { entity?: { id: string; order_id?: string | null; amount: number; status?: string } };
       };
     };
-    // Paid credit packs: credit them here too, in case the parent's browser never came back after paying.
+    // Paid store orders and credit packs: confirm them here too, in case the parent's browser never came back.
     const payment = event.payload?.payment?.entity;
     if (payment?.order_id && (event.event === 'payment.captured' || event.event === 'order.paid')) {
-      await this.creditPacks.creditFromWebhook(payment.order_id, payment.id, payment.amount);
+      const store = this.merch ? await this.merch.paidFromWebhook(payment.order_id, payment.id, payment.amount) : false;
+      if (!store) await this.creditPacks.creditFromWebhook(payment.order_id, payment.id, payment.amount);
       return { ok: true };
     }
     const refund = event.payload?.refund?.entity;
     if (refund && (event.event === 'refund.processed' || event.event === 'refund.created')) {
+      if (this.merch && (await this.merch.refundFromWebhook(refund.payment_id, refund.id, refund.amount / 100))) return { ok: true };
       await this.applyRefund(refund.payment_id, refund.id, refund.amount / 100, { source: 'webhook' });
     }
     return { ok: true };
+  }
+
+  /** Store (merchandise) orders are refunded by MerchPaymentsService; credit packs here. */
+  private async isStoreOrder(orderId: string): Promise<boolean> {
+    const order = await this.dataSource.getRepository(Order).findOne({ where: { id: orderId }, select: { id: true, orderType: true } });
+    return !!order && order.orderType !== CommerceOrderType.CreditPurchase;
   }
 
   private async load(manager: EntityManager, orderId: string) {

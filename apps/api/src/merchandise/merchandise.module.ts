@@ -26,6 +26,7 @@ import { MerchandiseSeedService } from './merchandise-seed.service';
 import { OrderV2Controller } from './order-v2.controller';
 import { MerchandiseOrder } from './order.entity';
 import { OrderStatusHistory } from './order-status-history.entity';
+import { MerchPaymentsService } from './orders/merch-payments.service';
 import { OrderV2Service } from './orders/order-v2.service';
 import { OrderPaymentDetail } from './payments/order-payment-detail.entity';
 import { OrderPaymentSummary } from './payments/order-payment-summary.entity';
@@ -62,7 +63,7 @@ import { StoreAvailabilityService } from './store-availability.service';
     User,
   ]), InfluencersModule, UploadModule],
   controllers: [MerchandiseController, MerchandiseCatalogController, OrderV2Controller, AdminCatalogController, AdminOrderV2Controller],
-  providers: [MerchandiseService, CatalogService, OrderV2Service, MerchandiseSeedService, StoreAvailabilityService],
-  exports: [MerchandiseService, CatalogService, OrderV2Service, StoreAvailabilityService],
+  providers: [MerchandiseService, CatalogService, OrderV2Service, MerchPaymentsService, MerchandiseSeedService, StoreAvailabilityService],
+  exports: [MerchandiseService, CatalogService, OrderV2Service, MerchPaymentsService, StoreAvailabilityService],
 })
 export class MerchandiseModule {}

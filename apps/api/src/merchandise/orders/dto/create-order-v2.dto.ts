@@ -86,8 +86,10 @@ export class CreateOrderV2Dto {
   @IsString()
   couponCode?: string;
 
+  /** Old manual-payment field — payment now goes through Razorpay; kept optional so old clients don't break. */
+  @IsOptional()
   @IsIn([PaymentMethod.Cash, PaymentMethod.Card, PaymentMethod.Upi])
-  paymentMethod!: PaymentMethod;
+  paymentMethod?: PaymentMethod;
 
   @IsOptional()
   @IsString()

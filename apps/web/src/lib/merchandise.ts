@@ -128,7 +128,6 @@ export interface OrderV2Item {
 
 export interface CreateOrderV2Dto {
   items: OrderV2Item[];
-  paymentMethod: "cash" | "card" | "upi";
   customerName?: string;
   customerEmail?: string;
   customerPhone?: string;
@@ -251,7 +250,10 @@ export async function fetchOrderV2Detail(id: string): Promise<OrderV2Detail> {
   return (body.data ?? body) as OrderV2Detail;
 }
 
-export async function createOrderV2(payload: CreateOrderV2Dto): Promise<OrderV2Detail> {
+/** What the browser needs to open Razorpay for an order (null when the order was free). */
+export interface OrderPaymentStart { razorpayOrderId: string; amount: number; currency: string; keyId: string }
+
+export async function createOrderV2(payload: CreateOrderV2Dto): Promise<OrderV2Detail & { payment: OrderPaymentStart | null }> {
   const token = getAccessToken();
   const res = await fetch(`${BASE}/merchandise/v2/orders`, {
     method: "POST",
@@ -264,5 +266,26 @@ export async function createOrderV2(payload: CreateOrderV2Dto): Promise<OrderV2D
     throw new Error(msg);
   }
   const body = await res.json();
-  return (body.data ?? body) as OrderV2Detail;
+  return (body.data ?? body) as OrderV2Detail & { payment: OrderPaymentStart | null };
+}
+
+async function postJson<T>(path: string, payload?: unknown): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAccessToken()}` },
+    body: payload === undefined ? undefined : JSON.stringify(payload),
+  });
+  const body = await res.json().catch(() => ({})) as { data?: T; message?: string | string[] };
+  if (!res.ok) throw new Error(Array.isArray(body.message) ? body.message.join(", ") : (body.message ?? "Something went wrong"));
+  return (body.data ?? body) as T;
+}
+
+/** After Razorpay: the server checks the signed payment and marks the order paid. */
+export function verifyOrderPayment(orderId: string, payment: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string }) {
+  return postJson<{ paid: boolean }>(`/merchandise/v2/orders/${orderId}/verify-payment`, payment);
+}
+
+/** A fresh Razorpay order for an order left at the payment step. */
+export function retryOrderPayment(orderId: string) {
+  return postJson<OrderPaymentStart>(`/merchandise/v2/orders/${orderId}/pay`);
 }

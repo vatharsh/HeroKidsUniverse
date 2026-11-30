@@ -196,8 +196,8 @@ function ShirtView({ fill, side, artUrl, artIsCutOut, name, size }: {
   const dark = isDarkHex(fill);
   const showArt = !!artUrl;
   return (
-    <div className="flex flex-col items-center">
-      <div className="relative w-full max-w-[260px] aspect-[200/220]">
+    <div className="flex w-full flex-col items-center">
+      <div className="relative w-full max-w-[260px] aspect-[200/220] mx-auto">
         <svg viewBox="0 0 200 220" className="absolute inset-0 w-full h-full drop-shadow-lg" aria-hidden>
           <path d={side === "front" ? SHIRT_FRONT : SHIRT_BACK} fill={fill} stroke="#00000022" strokeWidth="1.5" />
           {side === "front"
@@ -245,7 +245,7 @@ function TShirtMockup({ avatarUrl, artUrl, artIsCutOut, printName, selectedVaria
 
   return (
     <div className="w-full rounded-xl bg-gradient-to-b from-gray-50 to-gray-100 p-4">
-      <div className={cn("grid gap-3 items-end", placement === "front_back" ? "grid-cols-2" : "grid-cols-1 justify-items-center")}>
+      <div className={cn("grid gap-3 items-end", placement === "front_back" ? "grid-cols-2" : "grid-cols-1")}>
         {placement !== "back_center" && <ShirtView fill={fill} side="front" size={size} {...printed} />}
         {placement === "back_center" && <ShirtView fill={fill} side="back" size={size} {...printed} />}
         {placement === "front_back" && <ShirtView fill={fill} side="back" {...printed} />}

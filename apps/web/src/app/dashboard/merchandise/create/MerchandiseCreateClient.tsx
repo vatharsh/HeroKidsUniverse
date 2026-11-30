@@ -40,6 +40,9 @@ import {
   createMerchandiseDesign,
   createOrderV2,
   fetchCatalogProducts,
+  retryOrderPayment,
+  verifyOrderPayment,
+  type OrderPaymentStart,
   fetchCatalogProductBySlug,
   generateMerchandisePreview,
   type CatalogProduct,
@@ -48,6 +51,7 @@ import {
 } from "@/lib/merchandise";
 import { getAccessToken } from "@/lib/api";
 import { addressesApi, type UserAddress } from "@/lib/account";
+import { payWithRazorpay } from "@/lib/razorpay-checkout";
 import { cn } from "@/lib/utils";
 import { resolveMediaUrl } from "@/lib/media-url";
 import PreviewImg from "@/components/shared/PreviewImg";
@@ -177,11 +181,6 @@ function inToCm(inches: number) { return Math.round(inches * 2.54 * 10) / 10; }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
-const PAYMENT_METHODS: Array<{ value: "cash" | "card" | "upi"; label: string; hint: string }> = [
-  { value: "cash", label: "Cash",  hint: "Pay manually on delivery / collection." },
-  { value: "card", label: "Card",  hint: "Manual card confirmation handled by admin." },
-  { value: "upi",  label: "UPI",   hint: "UPI payment marked manually for now." },
-];
 
 const PRODUCT_META: Record<string, { icon: React.ElementType; bandClass: string; iconClass: string }> = {
   hero_poster_pdf:            { icon: FileText,  bandClass: "bg-violet-50", iconClass: "text-violet-600" },
@@ -415,7 +414,8 @@ export default function MerchandiseCreatePage() {
   const [showSizeChart, setShowSizeChart] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [checkoutLoading, setCheckoutLoading] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState<"cash" | "card" | "upi">("upi");
+  // An order already placed but not yet paid (the parent closed the payment window) — paying again reuses it.
+  const [unpaidOrderId, setUnpaidOrderId] = useState<string | null>(null);
   const [customerName, setCustomerName] = useState("");
   const [customerEmail, setCustomerEmail] = useState(user?.email ?? "");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -760,6 +760,7 @@ export default function MerchandiseCreatePage() {
   function addToCartAndReset() {
     if (!selectedProduct || !design) return;
     const variantLabel = buildVariantLabelFromDefs(liveDefs, selectedVariants);
+    setUnpaidOrderId(null);
     setCartItems((items) => {
       if (items.some((item) => item.design.id === design.id)) return items;
       return [...items, {
@@ -791,10 +792,12 @@ export default function MerchandiseCreatePage() {
   }
 
   function removeCartItem(id: string) {
+    setUnpaidOrderId(null); // the cart changed — the next payment is for a new order
     setCartItems((items) => items.filter((item) => item.id !== id));
   }
 
   function updateCartItemQty(id: string, delta: number) {
+    setUnpaidOrderId(null);
     setCartItems((items) => items.map((item) => {
       if (item.id !== id) return item;
       const min = minQtyForProduct(item.product.slug);
@@ -825,6 +828,7 @@ export default function MerchandiseCreatePage() {
         setCouponError(result.errorMessage ?? "Invalid coupon code");
         setAppliedCoupon(null);
       } else {
+        setUnpaidOrderId(null);
         setAppliedCoupon({
           code: result.code!,
           discountType: result.discountType as "percentage" | "fixed_amount",
@@ -840,9 +844,28 @@ export default function MerchandiseCreatePage() {
   }
 
   function removeCoupon() {
+    setUnpaidOrderId(null);
     setAppliedCoupon(null);
     setCouponInput("");
     setCouponError("");
+  }
+
+  async function payFor(orderId: string, payment: OrderPaymentStart) {
+    const paid = await payWithRazorpay({
+      keyId: payment.keyId,
+      razorpayOrderId: payment.razorpayOrderId,
+      amount: payment.amount,
+      currency: payment.currency,
+      description: cartItems.length === 1 ? cartItems[0].product.name : `${cartItems.length} items`,
+      prefill: { name: customerName || undefined, email: customerEmail || undefined, contact: customerPhone || undefined },
+    });
+    if (!paid) {
+      setUnpaidOrderId(orderId);
+      setError("Payment not completed. Your order is saved — tap Pay to try again.");
+      return false;
+    }
+    await verifyOrderPayment(orderId, paid);
+    return true;
   }
 
   async function handlePlaceOrder() {
@@ -850,6 +873,12 @@ export default function MerchandiseCreatePage() {
     try {
       setCheckoutLoading(true);
       setError("");
+      if (unpaidOrderId) {
+        // Same order, fresh payment window — no second order.
+        const payment = await retryOrderPayment(unpaidOrderId);
+        if (await payFor(unpaidOrderId, payment)) router.push(`/dashboard/orders/${unpaidOrderId}`);
+        return;
+      }
       const created = await createOrderV2({
         items: cartItems.map((item) => ({
           productSlug:        item.product.slug,
@@ -860,7 +889,6 @@ export default function MerchandiseCreatePage() {
           universeId:         item.design.universeId ?? undefined,
           selectedAttributes: Object.keys(item.selectedVariants).length ? item.selectedVariants : undefined,
         })),
-        paymentMethod,
         couponCode: appliedCoupon?.code ?? undefined,
         customerName:         customerName  || undefined,
         customerEmail:        customerEmail || undefined,
@@ -889,7 +917,8 @@ export default function MerchandiseCreatePage() {
           isDefault: savedAddresses.length === 0,
         }).catch(() => {}); // non-blocking
       }
-      router.push(`/dashboard/orders/${created.id}`);
+      // A free order (coupon covered it) is already paid.
+      if (!created.payment || await payFor(created.id, created.payment)) router.push(`/dashboard/orders/${created.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not place the order");
     } finally {
@@ -1931,25 +1960,13 @@ export default function MerchandiseCreatePage() {
                   <span className="text-sm text-ink font-medium">Save this address for future orders</span>
                 </label>
               )}
-              <div>
-                <label className="text-xs font-bold uppercase tracking-[0.16em] text-ink-muted block mb-2">Payment Method</label>
-                <div className="grid grid-cols-3 gap-2">
-                  {PAYMENT_METHODS.map((method) => (
-                    <button key={method.value} type="button" onClick={() => setPaymentMethod(method.value)}
-                      className={cn("rounded-xl border p-3 text-left transition", paymentMethod === method.value ? "border-brand ring-2 ring-brand/20 bg-brand/5" : "border-ink/10 hover:border-brand/30")}
-                    >
-                      <div className="flex items-center justify-between gap-2 mb-0.5">
-                        <p className="font-semibold text-ink text-sm">{method.label}</p>
-                        {paymentMethod === method.value && <BadgeCheck className="w-4 h-4 text-brand shrink-0" />}
-                      </div>
-                      <p className="text-[11px] text-ink-muted leading-snug">{method.hint}</p>
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <p className="flex items-center gap-2 rounded-xl border border-ink/10 bg-ink/[0.02] px-4 py-3 text-xs text-ink-muted">
+                <BadgeCheck className="w-4 h-4 text-brand shrink-0" />
+                Secure payment with Razorpay — UPI, cards, netbanking or wallets.
+              </p>
               <button type="button" onClick={() => void handlePlaceOrder()} disabled={checkoutLoading} className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-brand px-6 py-3.5 text-sm font-semibold text-white hover:bg-brand-dark transition disabled:opacity-50">
                 {checkoutLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Truck className="w-4 h-4" />}
-                Place {cartItems.length} Order{cartItems.length !== 1 ? "s" : ""}
+                {unpaidOrderId ? "Pay" : "Place order & pay"} ₹{cartTotalAfterDiscount.toLocaleString()}
               </button>
             </div>
           </div>
