@@ -35,6 +35,18 @@ import {
 import { OrderStatusHistory } from './order-status-history.entity';
 import { StoreAvailabilityService } from './store-availability.service';
 import { isSandboxFor } from '../common/sandbox';
+import { UploadService } from '../upload/upload.service';
+import { CatalogProductType, Product } from './catalog/product.entity';
+import { buildShirtPrintPdf, cutOutCharacter, nameColorFor } from './merch-print';
+
+/** The T-shirt product: printed with a character from one of the hero's stories. */
+export const SHIRT_SLUG = 'hero_apparel';
+
+/** Shirt colours (catalogue values) → hex, for the name colour on the print. */
+const SHIRT_HEX: Record<string, string> = { white: '#FFFFFF', black: '#111111', purple: '#7C3AED', sky_blue: '#0EA5E9', yellow: '#F59E0B' };
+
+/** What gets printed on a T-shirt: a story's character sheet, or (older stories without sheets) an avatar. */
+type ShirtArt = { kind: 'sheet' | 'avatar'; castName: string; sourceUrl: string };
 
 type OwnedAssetContext = {
   universe: Universe | null;
@@ -73,6 +85,9 @@ export class MerchandiseService {
     @InjectRepository(User)
     private readonly usersRepository: Repository<User>,
     private readonly configService: ConfigService,
+    @InjectRepository(Product)
+    private readonly productsRepository: Repository<Product>,
+    private readonly uploads: UploadService,
   ) {}
 
   async findProducts() {
@@ -87,7 +102,7 @@ export class MerchandiseService {
     if (!productId) {
       return [];
     }
-    const product = this.requireProduct(productId);
+    const product = await this.resolveProduct(productId);
     const physicalEnabled = await this.isPhysicalOrdersEnabled();
     if (product.fulfillmentType === FulfillmentType.Physical && !physicalEnabled) {
       return [];
@@ -97,15 +112,21 @@ export class MerchandiseService {
 
   async createDesign(userId: string, dto: CreateDesignDto) {
     await this.ensureMerchandiseEnabled();
-    const product = this.requireProduct(dto.productId);
+    const product = await this.resolveProduct(dto.productId);
     if (product.fulfillmentType === FulfillmentType.Physical && !(await this.isPhysicalOrdersEnabled())) {
       throw new ForbiddenException('Physical merchandise is currently disabled');
     }
     if (!dto.heroId && !dto.storyId && !dto.characterId) {
       throw new BadRequestException('Select at least a hero, character, or story for the design');
     }
+    if (product.id === SHIRT_SLUG && !dto.storyId) {
+      throw new BadRequestException('Pick the story whose character goes on the T-shirt');
+    }
 
     const context = await this.loadOwnedAssets(userId, dto.universeId, dto.storyId, dto.heroId, dto.characterId);
+    const shirtArt = product.id === SHIRT_SLUG ? pickShirtArt(context, dto.castName) : null;
+    const selectedVariants = cleanVariants(dto.selectedVariants);
+    const printName = product.id === SHIRT_SLUG && dto.showName !== false ? (dto.printName?.trim() || null) : null;
     const design = this.designsRepository.create({
       userId,
       productId: product.id,
@@ -131,6 +152,9 @@ export class MerchandiseService {
         message: dto.message?.trim() || null,
         themeColor: dto.themeColor?.trim() || null,
         quantity: dto.quantity ?? 1,
+        selectedVariants,
+        shirtArt,
+        printName,
         universe: context.universe
           ? { id: context.universe.id, name: context.universe.name, heroTitle: context.universe.heroTitle, tagline: context.universe.tagline }
           : null,
@@ -153,8 +177,11 @@ export class MerchandiseService {
   async generatePreview(userId: string, designId: string) {
     await this.ensureMerchandiseEnabled();
     const design = await this.getOwnedDesign(userId, designId);
-    const product = this.requireProduct(design.productId);
+    const product = await this.resolveProduct(design.productId);
     const context = await this.getDesignContext(design);
+    if (product.id === SHIRT_SLUG) {
+      return this.serializeDesign(await this.buildShirtFiles(design), context);
+    }
     const preview = await this.buildPreviewDataUrl(product, design, context);
 
     design.previewUrl = preview.previewUrl;
@@ -237,7 +264,7 @@ export class MerchandiseService {
       throw new NotFoundException('Design not found');
     }
 
-    const product = this.requireProduct(dto.productId);
+    const product = await this.resolveProduct(dto.productId);
     if (design.productId !== product.id) {
       throw new BadRequestException('Design and product do not match');
     }
@@ -429,6 +456,8 @@ export class MerchandiseService {
       quantity: design.quantity,
       data: design.data,
       previewUrl: design.previewUrl,
+      selectedVariants: (design.data?.selectedVariants as Record<string, string> | undefined) ?? null,
+      printFileUrl: (design.data?.printFileUrl as string | undefined) ?? null,
       universe: context?.universe ?? null,
       hero: context?.hero ?? null,
       story: context?.story ?? null,
@@ -437,12 +466,55 @@ export class MerchandiseService {
     };
   }
 
-  private requireProduct(productId: string): MerchandiseProductCatalogItem {
-    const product = getMerchandiseProduct(productId);
-    if (!product || !product.active) {
-      throw new NotFoundException('Merchandise product not found');
+  /**
+   * The product by its slug, from the store catalogue (Admin → Merchandise) — the same list the shop
+   * shows and orders are priced from. The old built-in list only fills in poster templates/defaults.
+   */
+  private async resolveProduct(productId: string): Promise<MerchandiseProductCatalogItem> {
+    const row = await this.productsRepository.findOne({ where: { slug: productId, isDeleted: false } });
+    const builtIn = getMerchandiseProduct(productId);
+    if (row) {
+      if (!row.isActive) throw new NotFoundException('This product is not available right now');
+      const physical = row.productType === CatalogProductType.Physical;
+      return {
+        id: row.slug,
+        name: row.name,
+        description: row.description ?? builtIn?.description ?? '',
+        unitPriceInr: Number(row.salePrice ?? row.basePrice),
+        productType: builtIn?.productType ?? ProductType.Poster,
+        fulfillmentType: physical ? FulfillmentType.Physical : FulfillmentType.Digital,
+        active: true,
+        badge: physical ? 'Physical' : 'Digital',
+        previewImageUrl: row.previewImageUrl ?? builtIn?.previewImageUrl ?? '',
+        templateIds: builtIn?.templateIds ?? [],
+      };
     }
-    return product;
+    if (!builtIn || !builtIn.active) throw new NotFoundException('Merchandise product not found');
+    return builtIn;
+  }
+
+  /**
+   * T-shirt files: the character cut out of its plain background (shown on the shirt preview) and the
+   * printer's PDF (that picture at print size, with the name under it in a colour that reads on the shirt).
+   */
+  private async buildShirtFiles(design: MerchandiseDesign): Promise<MerchandiseDesign> {
+    const art = design.data?.shirtArt as ShirtArt | undefined;
+    if (!art?.sourceUrl) throw new BadRequestException('This design has no character picked — choose one again');
+    const variants = (design.data?.selectedVariants as Record<string, string> | undefined) ?? {};
+    const printName = (design.data?.printName as string | null | undefined) ?? null;
+
+    const source = await this.uploads.readOwnImage(art.sourceUrl);
+    // Character sheets sit on a plain studio background — cut it away. Avatars are portraits: keep them whole.
+    const artPng = art.kind === 'sheet' ? await cutOutCharacter(source) : source;
+    const pdf = await buildShirtPrintPdf(artPng, { name: printName, textColor: nameColorFor(SHIRT_HEX[variants.color ?? 'white']) });
+    const [artUrl, printUrl] = await Promise.all([
+      this.uploads.uploadMerchFile(design.id, artPng, 'art', 'png'),
+      this.uploads.uploadMerchFile(design.id, pdf, 'print', 'pdf'),
+    ]);
+
+    design.previewUrl = artUrl;
+    design.data = { ...(design.data ?? {}), printFileUrl: printUrl, previewGeneratedAt: new Date().toISOString() };
+    return this.designsRepository.save(design);
   }
 
   private async ensureMerchandiseEnabled() {
@@ -698,4 +770,30 @@ function escapeXml(value: string) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
+}
+
+/** Picks the T-shirt picture: the named character's sheet from the story, else an avatar for older stories. */
+export function pickShirtArt(context: OwnedAssetContext, castName?: string): ShirtArt {
+  const sheets = context.story?.storyVisualState?.castSheets ?? {};
+  const names = Object.keys(sheets);
+  if (names.length) {
+    const wanted = castName?.trim();
+    const match = names.find((n) => n === wanted) ?? names.find((n) => n.toLowerCase() === wanted?.toLowerCase());
+    if (!match) throw new BadRequestException('Pick one of the characters from this story');
+    return { kind: 'sheet', castName: match, sourceUrl: sheets[match] };
+  }
+  // Older stories have no character sheets — fall back to the picked character's or hero's avatar.
+  const avatar = context.character?.avatarUrl ?? context.hero?.avatarUrl;
+  const name = context.character?.name ?? context.hero?.name ?? 'Hero';
+  if (!avatar) throw new BadRequestException('This story has no character pictures to print yet');
+  return { kind: 'avatar', castName: name, sourceUrl: avatar };
+}
+
+/** Keeps only short string keys and values (size, colour, placement…). */
+function cleanVariants(input?: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(input ?? {})) {
+    if (typeof v === 'string' && k.length <= 40 && v.length <= 60) out[k] = v;
+  }
+  return out;
 }

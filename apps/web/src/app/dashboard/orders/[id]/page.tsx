@@ -10,6 +10,7 @@ import Navbar from "@/components/layout/Navbar";
 import Breadcrumb from "@/components/shared/Breadcrumb";
 import { useAuth } from "@/contexts/AuthContext";
 import { fetchOrderV2Detail, type OrderV2Detail } from "@/lib/merchandise";
+import { resolveMediaUrl } from "@/lib/media-url";
 import { cn } from "@/lib/utils";
 
 const STATUS_STYLE: Record<string, string> = {
@@ -152,8 +153,8 @@ export default function OrderDetailPage() {
                     <div key={item.id} className="rounded-2xl border border-ink/10 bg-ink/[0.02] p-4">
                       <div className="flex items-start gap-3">
                         {item.previewUrl && (
-                          <div className="w-16 h-20 rounded-xl overflow-hidden bg-ink/5 shrink-0">
-                            <img loading="lazy" decoding="async" src={item.previewUrl} alt={item.productNameSnapshot} className="w-full h-full object-cover" />
+                          <div className="w-16 h-20 rounded-xl overflow-hidden bg-gradient-to-b from-gray-50 to-gray-100 shrink-0">
+                            <img loading="lazy" decoding="async" src={resolveMediaUrl(item.previewUrl)} alt={item.productNameSnapshot} className="w-full h-full object-contain" />
                           </div>
                         )}
                         {!item.previewUrl && (

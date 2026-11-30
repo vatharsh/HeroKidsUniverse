@@ -1,4 +1,4 @@
-import { IsIn, IsInt, IsOptional, IsString, IsUUID, Min } from 'class-validator';
+import { IsBoolean, IsInt, IsObject, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
 
 export class CreateDesignDto {
   @IsString()
@@ -44,4 +44,25 @@ export class CreateDesignDto {
   @IsInt()
   @Min(1)
   quantity?: number;
+
+  /** Size, colour, placement… — the same keys and values the order uses. */
+  @IsOptional()
+  @IsObject()
+  selectedVariants?: Record<string, string>;
+
+  /** T-shirt: which character of the story to print (a name from the story's character sheets). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  castName?: string;
+
+  /** T-shirt: the name printed under the character (empty = no name). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(16)
+  printName?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  showName?: boolean;
 }

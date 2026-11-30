@@ -7,6 +7,7 @@ import { Hero } from '../heroes/hero.entity';
 import { InfluencersModule } from '../influencers/influencers.module';
 import { Story } from '../stories/story.entity';
 import { Universe } from '../universes/universe.entity';
+import { UploadModule } from '../upload/upload.module';
 import { User } from '../users/user.entity';
 import { AdminCatalogController } from './admin-catalog.controller';
 import { AdminOrderV2Controller } from './admin-order-v2.controller';
@@ -59,7 +60,7 @@ import { StoreAvailabilityService } from './store-availability.service';
     Story,
     Universe,
     User,
-  ]), InfluencersModule],
+  ]), InfluencersModule, UploadModule],
   controllers: [MerchandiseController, MerchandiseCatalogController, OrderV2Controller, AdminCatalogController, AdminOrderV2Controller],
   providers: [MerchandiseService, CatalogService, OrderV2Service, MerchandiseSeedService, StoreAvailabilityService],
   exports: [MerchandiseService, CatalogService, OrderV2Service, StoreAvailabilityService],

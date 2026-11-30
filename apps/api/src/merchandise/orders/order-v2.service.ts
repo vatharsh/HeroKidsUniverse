@@ -12,6 +12,7 @@ import { ProductAttributeValue } from '../catalog/product-attribute-value.entity
 import { ProductCategory } from '../catalog/product-category.entity';
 import { CatalogProductType, Product } from '../catalog/product.entity';
 import { MerchandiseDesign } from '../merchandise-design.entity';
+import { SHIRT_SLUG } from '../merchandise.service';
 import { OrderStatusHistory } from '../order-status-history.entity';
 import { PaymentMethod } from '../order.entity';
 import { OrderPaymentDetail, OrderPaymentTransactionType } from '../payments/order-payment-detail.entity';
@@ -141,6 +142,16 @@ export class OrderV2Service {
           designsById.set(item.designId, design);
         }
 
+        if (product.slug === SHIRT_SLUG) {
+          // A T-shirt is printed from its design's PDF; the name colour on it was chosen for the shirt colour.
+          const printFile = design?.data?.printFileUrl;
+          if (!design || typeof printFile !== 'string') throw new BadRequestException('Finish the T-shirt design (preview it) before ordering');
+          const designColor = (design.data?.selectedVariants as Record<string, string> | undefined)?.color;
+          if (designColor && selectedAttributes.color && designColor !== selectedAttributes.color) {
+            throw new BadRequestException('The T-shirt colour changed after the preview — preview it again');
+          }
+        }
+
         normalizedItems.push({ product, category: categoriesById.get(product.categoryId) ?? null, selections: resolvedSelections, design, item });
       }
 
@@ -244,7 +255,9 @@ export class OrderV2Service {
           storyId: row.item.storyId ?? null,
           universeId: row.item.universeId ?? null,
           previewUrl: row.design?.previewUrl ?? null,
-          printFileUrl: row.product.productType === CatalogProductType.Physical ? row.design?.previewUrl ?? null : null,
+          printFileUrl: row.product.productType === CatalogProductType.Physical
+            ? (typeof row.design?.data?.printFileUrl === 'string' ? row.design.data.printFileUrl : row.design?.previewUrl ?? null)
+            : null,
           metadataJson: {
             selectedAttributes: row.item.selectedAttributes ?? {},
           },

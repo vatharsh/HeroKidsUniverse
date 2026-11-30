@@ -9,6 +9,7 @@ import { makePreview, previewPathFor } from './image-preview';
 const AVATAR_UPLOAD_DIR = join(process.cwd(), 'uploads', 'avatars');
 const STORY_UPLOAD_DIR = join(process.cwd(), 'uploads', 'stories');
 const CHARACTER_UPLOAD_DIR = join(process.cwd(), 'uploads', 'characters');
+const MERCH_UPLOAD_DIR = join(process.cwd(), 'uploads', 'merch');
 
 // Immutable cache: keys include a random component so they never collide on regen.
 const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable';
@@ -153,6 +154,37 @@ export class UploadService implements OnApplicationBootstrap {
     const original = await readFile(join(process.cwd(), 'uploads', local[1]));
     await writeFile(targetPath, await makePreview(original));
     return 'created';
+  }
+
+  /** Merchandise print files (T-shirt artwork PNG and the printer's PDF) for one design. */
+  async uploadMerchFile(designId: string, buffer: Buffer, kind: 'art' | 'print', ext: 'png' | 'pdf'): Promise<string> {
+    const contentType = ext === 'pdf' ? 'application/pdf' : 'image/png';
+    const randomId = randomUUID();
+    if (this.useR2) {
+      const key = `merch/${designId}/${kind}-${randomId}.${ext}`;
+      await this.putR2Object(key, buffer, contentType);
+      return this.getPublicUrl(key);
+    }
+    const filename = `${designId}-${kind}-${randomId}.${ext}`;
+    await mkdir(MERCH_UPLOAD_DIR, { recursive: true });
+    await writeFile(join(MERCH_UPLOAD_DIR, filename), buffer);
+    return this.localUploadUrl(`merch/${filename}`);
+  }
+
+  /**
+   * The bytes of a picture we stored ourselves — read from disk for local uploads, fetched from R2
+   * otherwise. Only our own files: merchandise never prints a picture from anywhere else.
+   */
+  async readOwnImage(url: string): Promise<Buffer> {
+    if (!this.isOwnAssetUrl(url)) throw new BadRequestException('Picture is not one of ours');
+    // Local uploads: /api/upload/files/<folder>/<file>, or /api/upload/files/<file> for avatars.
+    const local = url.match(/\/upload\/files\/(?:(stories|characters|merch)\/)?([^/?#]+)$/);
+    if (local && local[2] !== '..') {
+      return readFile(local[1] ? join(process.cwd(), 'uploads', local[1], local[2]) : join(AVATAR_UPLOAD_DIR, local[2]));
+    }
+    const res = await fetch(url);
+    if (!res.ok) throw new BadRequestException(`Could not load the picture (HTTP ${res.status})`);
+    return Buffer.from(await res.arrayBuffer());
   }
 
   async uploadPageAudio(

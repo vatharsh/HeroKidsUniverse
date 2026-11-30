@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { createReadStream, existsSync } from 'fs';
-import { join } from 'path';
+import { basename, join } from 'path';
 
 import { Public } from '../auth/decorators/public.decorator';
 import { UploadService } from './upload.service';
@@ -21,6 +21,7 @@ const STORY_UPLOAD_DIR     = join(process.cwd(), 'uploads', 'stories');
 const CHARACTER_UPLOAD_DIR = join(process.cwd(), 'uploads', 'characters');
 const AUDIO_UPLOAD_DIR     = join(process.cwd(), 'uploads', 'audio');
 const VIDEO_UPLOAD_DIR     = join(process.cwd(), 'uploads', 'videos');
+const MERCH_UPLOAD_DIR     = join(process.cwd(), 'uploads', 'merch');
 
 @Controller('upload')
 export class UploadController {
@@ -56,6 +57,16 @@ export class UploadController {
     const filePath = join(CHARACTER_UPLOAD_DIR, filename);
     if (!existsSync(filePath)) throw new NotFoundException('File not found');
     res.setHeader('Content-Type', imageContentType(filename));
+    createReadStream(filePath).pipe(res);
+  }
+
+  @Public()
+  @Get('files/merch/:filename')
+  serveMerchFile(@Param('filename') filename: string, @Res() res: Response) {
+    const safe = basename(filename);
+    const filePath = join(MERCH_UPLOAD_DIR, safe);
+    if (safe !== filename || !existsSync(filePath)) throw new NotFoundException('File not found');
+    res.setHeader('Content-Type', safe.endsWith('.pdf') ? 'application/pdf' : imageContentType(safe));
     createReadStream(filePath).pipe(res);
   }
 

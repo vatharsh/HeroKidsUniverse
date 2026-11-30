@@ -1,5 +1,6 @@
 "use client";
 
+import { resolveMediaUrl } from "@/lib/media-url";
 import { cn } from "@/lib/utils";
 
 export interface ProductMockupProps {
@@ -12,6 +13,11 @@ export interface ProductMockupProps {
   customTitle?: string;
   customSubtitle?: string;
   selectedVariants?: Record<string, string>;
+  /** T-shirt: the picture printed on the chest, and whether its backdrop is already cut away. */
+  artUrl?: string | null;
+  artIsCutOut?: boolean;
+  /** T-shirt: the name printed under the picture. */
+  printName?: string;
   className?: string;
 }
 
@@ -175,61 +181,77 @@ function StickerSheetMockup({ avatarUrl, heroName }: ProductMockupProps) {
 
 // ─── T-Shirt ──────────────────────────────────────────────────────────────────
 
-function TShirtMockup({ avatarUrl, heroName, storyCoverUrl, selectedVariants }: ProductMockupProps) {
-  const colorKey  = selectedVariants?.color ?? "white";
-  const fill      = T_SHIRT_COLOR_MAP[colorKey] ?? "#FFFFFF";
-  const isDark    = ["black", "purple"].includes(colorKey);
-  const placement = selectedVariants?.placement ?? "front_center";
-  const size      = selectedVariants?.size;
+const SHIRT_FRONT = "M62 18 L30 8 L4 52 L32 64 L28 214 L172 214 L168 64 L196 52 L170 8 L138 18 C132 34 118 44 100 44 C82 44 68 34 62 18Z";
+const SHIRT_BACK  = "M62 18 L30 8 L4 52 L32 64 L28 214 L172 214 L168 64 L196 52 L170 8 L138 18 C130 24 116 27 100 27 C84 27 70 24 62 18Z";
 
-  const artUrl = avatarUrl || storyCoverUrl;
-  const heroLabel = heroName || "HERO";
+function isDarkHex(hex: string) {
+  const h = hex.replace("#", "");
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) || 0);
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 <= 0.6;
+}
 
+function ShirtView({ fill, side, artUrl, artIsCutOut, name, size }: {
+  fill: string; side: "front" | "back"; artUrl?: string | null; artIsCutOut?: boolean; name?: string; size?: string;
+}) {
+  const dark = isDarkHex(fill);
+  const showArt = !!artUrl;
   return (
-    <div className="w-full aspect-[3/4] flex flex-col items-center justify-center bg-gray-50 rounded-xl shadow-inner p-4 relative">
-      {size && (
-        <div className="absolute top-3 right-3 bg-white border border-gray-200 rounded-lg px-2 py-1 text-[10px] font-bold text-gray-600">
-          {size}
-        </div>
-      )}
-
-      {/* T-shirt SVG */}
-      <div className="relative w-44">
-        <svg viewBox="0 0 200 220" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full drop-shadow-lg">
-          {/* Shirt body */}
-          <path
-            d="M60 20 L30 10 L5 50 L30 60 L25 200 L175 200 L170 60 L195 50 L170 10 L140 20 C135 35 120 45 100 45 C80 45 65 35 60 20Z"
-            fill={fill}
-            stroke="#00000020"
-            strokeWidth="1.5"
-          />
-          {/* Neck */}
-          <path d="M60 20 C65 35 80 45 100 45 C120 45 135 35 140 20" fill="none" stroke="#00000015" strokeWidth="1" />
-          {/* Sleeve shadow */}
-          <path d="M30 60 L5 50 L30 10 L60 20" fill="#00000008" />
-          <path d="M170 60 L195 50 L170 10 L140 20" fill="#00000008" />
+    <div className="flex flex-col items-center">
+      <div className="relative w-full max-w-[260px] aspect-[200/220]">
+        <svg viewBox="0 0 200 220" className="absolute inset-0 w-full h-full drop-shadow-lg" aria-hidden>
+          <path d={side === "front" ? SHIRT_FRONT : SHIRT_BACK} fill={fill} stroke="#00000022" strokeWidth="1.5" />
+          {side === "front"
+            ? <path d="M62 18 C68 34 82 44 100 44 C118 44 132 34 138 18" fill="none" stroke="#00000018" strokeWidth="2" />
+            : <path d="M62 18 C70 24 84 27 100 27 C116 27 130 24 138 18" fill="none" stroke="#00000018" strokeWidth="2" />}
+          <path d="M32 64 L4 52 L30 8 L62 18" fill="#0000000a" />
+          <path d="M168 64 L196 52 L170 8 L138 18" fill="#0000000a" />
         </svg>
-
-        {/* Art placement */}
-        {placement !== "back_center" && artUrl && (
-          <div className="absolute inset-0 flex items-center justify-center mt-10">
-            <div className="w-14 h-14 rounded-full overflow-hidden border-2 border-white/80 shadow-md">
-              <img src={artUrl} alt="design" className="w-full h-full object-cover" />
-            </div>
-          </div>
-        )}
-        {placement !== "back_center" && !artUrl && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center mt-10">
-            <span className={`text-2xl ${isDark ? "text-white/40" : "text-black/20"}`}>🦸</span>
-            <p className={`text-[9px] font-black tracking-widest mt-1 ${isDark ? "text-white/40" : "text-black/20"}`}>
-              {heroLabel}
+        {/* Print area: the chest, about 46% of the shirt's width */}
+        <div className="absolute left-[27%] right-[27%] top-[24%] bottom-[10%] flex flex-col items-center justify-start"
+          style={{ containerType: "inline-size" }}>
+          {showArt ? (
+            <img
+              src={resolveMediaUrl(artUrl)}
+              alt=""
+              className="w-full min-h-0 flex-1 object-contain"
+              // Before the cut-out is made, a light shirt hides the plain backdrop by multiplying it away.
+              style={!artIsCutOut && !dark ? { mixBlendMode: "multiply" } : undefined}
+            />
+          ) : (
+            <div className={cn("flex-1 w-full flex items-center justify-center text-3xl", dark ? "text-white/40" : "text-black/25")}>🦸</div>
+          )}
+          {name && (
+            <p className={cn("mt-0.5 font-[family-name:var(--font-display)] font-black tracking-wide uppercase leading-none text-center truncate w-full text-[clamp(9px,13cqw,20px)]", dark ? "text-white" : "text-[#1F1147]")}>
+              {name}
             </p>
-          </div>
+          )}
+        </div>
+        {size && side === "front" && (
+          <span className="absolute top-1 right-1 bg-white/90 border border-gray-200 rounded-md px-1.5 py-0.5 text-[10px] font-bold text-gray-600">{size}</span>
         )}
       </div>
+      <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400 mt-1">{side}</p>
+    </div>
+  );
+}
 
-      <p className="text-gray-500 text-[10px] mt-2 capitalize">
-        {colorKey.replace("_", " ")} · {placement.replace("_", " ")}
+function TShirtMockup({ avatarUrl, artUrl, artIsCutOut, printName, selectedVariants }: ProductMockupProps) {
+  const colorKey  = selectedVariants?.color ?? "white";
+  const fill      = T_SHIRT_COLOR_MAP[colorKey] ?? "#FFFFFF";
+  const placement = selectedVariants?.placement ?? "front_center";
+  const size      = selectedVariants?.size;
+  const art       = artUrl || avatarUrl;
+  const printed   = { artUrl: art, artIsCutOut, name: printName };
+
+  return (
+    <div className="w-full rounded-xl bg-gradient-to-b from-gray-50 to-gray-100 p-4">
+      <div className={cn("grid gap-3 items-end", placement === "front_back" ? "grid-cols-2" : "grid-cols-1 justify-items-center")}>
+        {placement !== "back_center" && <ShirtView fill={fill} side="front" size={size} {...printed} />}
+        {placement === "back_center" && <ShirtView fill={fill} side="back" size={size} {...printed} />}
+        {placement === "front_back" && <ShirtView fill={fill} side="back" {...printed} />}
+      </div>
+      <p className="text-gray-500 text-[11px] mt-2 text-center capitalize">
+        {colorKey.replace("_", " ")} shirt · {placement === "front_back" ? "printed front and back" : placement === "back_center" ? "printed on the back" : "printed on the front"}
       </p>
     </div>
   );

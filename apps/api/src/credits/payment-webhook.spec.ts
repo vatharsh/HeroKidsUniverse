@@ -52,7 +52,7 @@ describe('payment.captured webhook', () => {
 
   it('skips orders that are not credit-pack orders', async () => {
     const { svc, credited } = setup();
-    (svc._razorpay as { orders: { fetch: jest.Mock } }).orders.fetch.mockResolvedValueOnce({ amount: 49900, notes: {} });
+    (svc as unknown as { _razorpay: { orders: { fetch: jest.Mock } } })._razorpay.orders.fetch.mockResolvedValueOnce({ amount: 49900, notes: {} });
     await expect(svc.creditFromWebhook('order_x', 'pay_1', 49900)).resolves.toEqual({ credited: false });
     expect(credited).toEqual([]);
   });

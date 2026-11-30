@@ -4,6 +4,7 @@ import { Eye, Loader2, Package, RefreshCw, Save, Tag, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { getAccessToken } from "@/lib/api";
+import { resolveMediaUrl } from "@/lib/media-url";
 
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000/api";
 
@@ -57,6 +58,8 @@ interface DetailItem {
   unitPrice: number;
   totalPrice: number;
   previewUrl: string | null;
+  /** What goes to the printer for physical items (a T-shirt's PDF). */
+  printFileUrl?: string | null;
   attributes: DetailItemAttribute[];
 }
 
@@ -376,11 +379,25 @@ function ViewDrawer({ orderId, orderNumber, onClose }: { orderId: string; orderN
                 {detail.items.map((item) => (
                   <div key={item.id} className="rounded-xl border border-gray-100 bg-gray-50 px-4 py-3">
                     <div className="flex justify-between items-start gap-2 mb-2">
-                      <div>
-                        <p className="text-xs font-bold text-gray-800">{item.productNameSnapshot}</p>
-                        {item.categoryNameSnapshot && (
-                          <p className="text-[11px] text-gray-400">{item.categoryNameSnapshot}</p>
+                      <div className="flex items-start gap-3 min-w-0">
+                        {item.previewUrl && (
+                          <a href={resolveMediaUrl(item.previewUrl)} target="_blank" rel="noreferrer"
+                            className="w-12 h-14 rounded-lg overflow-hidden bg-white border border-gray-200 shrink-0">
+                            <img src={resolveMediaUrl(item.previewUrl)} alt="" className="w-full h-full object-contain" />
+                          </a>
                         )}
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-gray-800">{item.productNameSnapshot}</p>
+                          {item.categoryNameSnapshot && (
+                            <p className="text-[11px] text-gray-400">{item.categoryNameSnapshot}</p>
+                          )}
+                          {item.printFileUrl && (
+                            <a href={resolveMediaUrl(item.printFileUrl)} target="_blank" rel="noreferrer" download
+                              className="inline-block mt-1 text-[11px] font-bold text-violet-600 hover:underline">
+                              ⬇ Print file{/\.pdf($|\?)/i.test(item.printFileUrl) ? " (PDF)" : ""}
+                            </a>
+                          )}
+                        </div>
                       </div>
                       <div className="text-right shrink-0">
                         <p className="text-xs font-black text-emerald-600">₹{item.totalPrice.toLocaleString()}</p>

@@ -59,7 +59,12 @@ const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000/api";
 interface Universe { id: string; name: string; heroTitle: string | null; tagline: string | null; }
 interface Hero { id: string; name: string | null; avatarUrl: string | null; universeId: string | null; }
 interface Character { id: string; name: string; role: string; avatarUrl: string | null; universeId: string | null; }
-interface Story { id: string; title: string | null; coverImageUrl: string | null; universeId: string | null; hero?: { name: string | null } | null; }
+interface Story {
+  id: string; title: string | null; coverImageUrl: string | null; universeId: string | null; status?: string;
+  hero?: { name: string | null } | null;
+  /** Full-body picture of every character in this story's look — what a T-shirt prints. */
+  storyVisualState?: { castSheets?: Record<string, string> } | null;
+}
 
 type Step = "product" | "asset" | "customize" | "preview";
 type SourceType = "universe" | "story" | "hero" | "manual";
@@ -390,6 +395,10 @@ export default function MerchandiseCreatePage() {
   const [selectedCharacterId, setSelectedCharacterId] = useState("");
   const [selectedStoryId, setSelectedStoryId] = useState("");
   const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
+  // T-shirt: which character of the story is printed, and the name under it.
+  const [selectedCastName, setSelectedCastName] = useState("");
+  const [printName, setPrintName] = useState("");
+  const [showName, setShowName] = useState(true);
 
   const [displayName, setDisplayName] = useState("");
   const [titleText, setTitleText] = useState("");
@@ -490,6 +499,23 @@ export default function MerchandiseCreatePage() {
     [filteredStories],
   );
 
+  // T-shirt: finished stories, and the characters (with their story pictures) of the picked one.
+  // All universes — a parent picks the story they love, wherever it happened. Newest first.
+  const shirtStories = useMemo(
+    () => stories
+      .filter((s) => s.status === "completed" || (!s.status && s.coverImageUrl))
+      .sort((a, b) => String((b as { createdAt?: string }).createdAt ?? "").localeCompare(String((a as { createdAt?: string }).createdAt ?? ""))),
+    [stories],
+  );
+  const storyCast = useMemo(() => {
+    const sheets = selectedStory?.storyVisualState?.castSheets ?? {};
+    const heroName = selectedStory?.hero?.name ?? "";
+    return Object.entries(sheets)
+      .map(([name, url]) => ({ name, url }))
+      .sort((a, b) => Number(b.name === heroName) - Number(a.name === heroName));
+  }, [selectedStory]);
+  const selectedCastUrl = storyCast.find((c) => c.name === selectedCastName)?.url ?? null;
+
   // Heroes + characters merged for step 2
   const allCharacters = useMemo(() => [
     ...filteredHeroes.map((h) => ({ type: "hero" as const, id: h.id, name: h.name ?? "Hero", avatarUrl: h.avatarUrl, universeId: h.universeId, role: "Hero" })),
@@ -505,8 +531,12 @@ export default function MerchandiseCreatePage() {
 
   const canContinueFromAssets = useMemo(() => {
     if (isStorybookProduct) return !!selectedStoryId;
+    if (isApparelProduct) {
+      if (!selectedStoryId) return false;
+      return storyCast.length ? !!selectedCastName : !!(selectedHeroId || selectedCharacterId);
+    }
     return !!(selectedHeroId || selectedCharacterId || selectedStoryId);
-  }, [isStorybookProduct, selectedStoryId, selectedHeroId, selectedCharacterId]);
+  }, [isStorybookProduct, isApparelProduct, selectedStoryId, storyCast.length, selectedCastName, selectedHeroId, selectedCharacterId]);
 
   const canContinueFromVariants = useMemo(() => {
     if (!requiresVariants) return true;
@@ -684,8 +714,8 @@ export default function MerchandiseCreatePage() {
       setError("Please select a story for the storybook.");
       return;
     }
-    if (isApparelProduct && !selectedHeroId && !selectedCharacterId) {
-      setError("Please select a hero or character for the apparel.");
+    if (isApparelProduct && !canContinueFromAssets) {
+      setError("Pick a story and the character to print on the T-shirt.");
       return;
     }
     if (!isStorybookProduct && !isApparelProduct && !selectedHeroId && !selectedCharacterId && !selectedStoryId) {
@@ -708,12 +738,18 @@ export default function MerchandiseCreatePage() {
         themeColor:      themeColor         || undefined,
         quantity,
         selectedVariants: Object.keys(selectedVariants).length ? selectedVariants : undefined,
+        ...(isApparelProduct ? {
+          castName: selectedCastName || undefined,
+          printName: showName ? (printName.trim() || undefined) : undefined,
+          showName,
+        } : {}),
       });
       const preview = await generateMerchandisePreview(created.id);
       setDesign(preview);
       setPreviewingUrl(preview.previewUrl ?? null);
       setStep("preview");
-      setShowPreviewModal(true);
+      // The T-shirt mockup in step 4 shows the finished print; other products open the full preview.
+      if (!isApparelProduct) setShowPreviewModal(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create the preview");
     } finally {
@@ -731,7 +767,7 @@ export default function MerchandiseCreatePage() {
         design,
         product: selectedProduct,
         quantity,
-        heroName:     selectedCharacter?.name ?? selectedHero?.name ?? (displayName || "Hero"),
+        heroName:     (isApparelProduct && selectedCastName) || selectedCharacter?.name || selectedHero?.name || displayName || "Hero",
         storyTitle:   selectedStory?.title ?? (titleText || ""),
         selectedVariants: { ...selectedVariants },
         variantLabel,
@@ -748,6 +784,9 @@ export default function MerchandiseCreatePage() {
     setQuantity(1);
     setDesign(null);
     setSelectedVariants({});
+    setSelectedCastName("");
+    setPrintName("");
+    setShowName(true);
     setStep("product");
   }
 
@@ -758,7 +797,7 @@ export default function MerchandiseCreatePage() {
   function updateCartItemQty(id: string, delta: number) {
     setCartItems((items) => items.map((item) => {
       if (item.id !== id) return item;
-      const min = minQtyForProduct(item.product.id);
+      const min = minQtyForProduct(item.product.slug);
       return { ...item, quantity: Math.max(min, item.quantity + delta) };
     }));
   }
@@ -945,6 +984,7 @@ export default function MerchandiseCreatePage() {
                                 setSelectedHeroId("");
                                 setSelectedCharacterId("");
                                 setSelectedVariants({});
+                                setSelectedCastName("");
                                 setDesign(null);
                                 setQuantity(minQtyForProduct(product.slug));
                                 setStep("asset");
@@ -972,6 +1012,8 @@ export default function MerchandiseCreatePage() {
               const charName = selectedHeroId ? (selectedHero?.name ?? null) : (selectedCharacter?.name ?? null);
               const summary  = isStorybookProduct
                 ? (selectedStory?.title ?? undefined)
+                : isApparelProduct
+                ? ([selectedCastName || charName, selectedStory?.title].filter(Boolean).join(" · ") || undefined)
                 : ([charName, selectedStory?.title].filter(Boolean).join(" · ") || undefined);
               return (
                 <div className={cn("rounded-2xl border overflow-hidden transition-colors", isOpen ? "border-brand/25 bg-white shadow-sm" : isDone ? "border-ink/10 bg-white" : isLocked ? "border-transparent bg-black/[0.02]" : "border-ink/10 bg-white")}>
@@ -981,7 +1023,7 @@ export default function MerchandiseCreatePage() {
                     </div>
                     <div className="flex-1 min-w-0">
                       <span className={cn("text-sm font-bold", isLocked ? "text-ink/30" : "text-ink")}>
-                        {isStorybookProduct ? "Pick Story" : "Pick Character or Story"}
+                        {isStorybookProduct ? "Pick Story" : isApparelProduct ? "Pick Story & Character" : "Pick Character or Story"}
                       </span>
                       {isDone && !isOpen && summary && <span className="ml-2 text-xs text-ink-muted truncate">· {summary}</span>}
                     </div>
@@ -1020,6 +1062,92 @@ export default function MerchandiseCreatePage() {
                                 </button>
                               ))}
                             </div>
+                          )}
+                        </>
+                      ) : isApparelProduct ? (
+                        /* T-shirt: pick a story, then the character from it to print */
+                        <>
+                          <p className="text-xs font-bold uppercase tracking-[0.16em] text-ink-muted mb-2">1 · Which story?</p>
+                          {shirtStories.length === 0 ? (
+                            <div className="rounded-2xl border-2 border-dashed border-ink/10 py-8 text-center mb-4">
+                              <BookOpen className="w-8 h-8 mx-auto text-ink-muted mb-2" />
+                              <p className="text-sm font-semibold text-ink/40">No finished stories yet</p>
+                              <p className="text-xs text-ink-muted mt-1">The T-shirt prints a character from one of your stories.</p>
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-5 max-h-[22rem] overflow-y-auto pr-1">
+                              {shirtStories.map((story) => (
+                                <button
+                                  key={story.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedStoryId(story.id);
+                                    setSelectedCastName("");
+                                    setSelectedHeroId(""); setSelectedCharacterId("");
+                                    setDesign(null);
+                                  }}
+                                  className={cn("rounded-xl border overflow-hidden text-left transition bg-white", selectedStoryId === story.id ? "border-brand ring-2 ring-brand/20" : "border-ink/10 hover:border-brand/30")}
+                                >
+                                  <div className="aspect-[4/3] bg-ink/5">
+                                    <PreviewImg src={story.coverImageUrl} alt="" className="w-full h-full object-cover" />
+                                  </div>
+                                  <p className="px-2 py-1.5 text-[11px] font-semibold text-ink line-clamp-2 leading-snug">{story.title ?? "Untitled"}</p>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          {selectedStory && (
+                            <>
+                              <p className="text-xs font-bold uppercase tracking-[0.16em] text-ink-muted mb-2">2 · Who goes on the T-shirt?</p>
+                              {storyCast.length > 0 ? (
+                                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 mb-5">
+                                  {storyCast.map((c) => (
+                                    <button
+                                      key={c.name}
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedCastName(c.name);
+                                        setPrintName(c.name.slice(0, 16));
+                                        setDesign(null);
+                                      }}
+                                      className={cn("rounded-xl border overflow-hidden transition bg-gradient-to-b from-gray-50 to-gray-100", selectedCastName === c.name ? "border-brand ring-2 ring-brand/20" : "border-ink/10 hover:border-brand/30")}
+                                    >
+                                      <div className="aspect-[3/4]">
+                                        <PreviewImg src={c.url} alt={c.name} className="w-full h-full object-contain" />
+                                      </div>
+                                      <p className="px-1.5 py-1.5 text-[11px] font-bold text-ink truncate bg-white">{c.name}</p>
+                                    </button>
+                                  ))}
+                                </div>
+                              ) : (
+                                <>
+                                  <p className="text-xs text-ink-muted mb-2">This story was made before full-body character pictures, so we&apos;ll print the character&apos;s portrait.</p>
+                                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-5">
+                                    {allCharacters.map((char) => {
+                                      const isSelected = char.type === "hero" ? selectedHeroId === char.id : selectedCharacterId === char.id;
+                                      return (
+                                        <button key={`${char.type}-${char.id}`} type="button"
+                                          onClick={() => {
+                                            if (char.type === "hero") { setSelectedHeroId(char.id); setSelectedCharacterId(""); }
+                                            else { setSelectedCharacterId(char.id); setSelectedHeroId(""); }
+                                            setPrintName(char.name.slice(0, 16));
+                                            setDesign(null);
+                                          }}
+                                          className={cn("rounded-xl border p-3 text-left transition bg-white", isSelected ? "border-brand ring-2 ring-brand/20" : "border-ink/10 hover:border-brand/30")}>
+                                          <div className="flex items-center gap-2">
+                                            <div className="w-9 h-9 rounded-full overflow-hidden bg-brand/10 flex items-center justify-center shrink-0">
+                                              {char.avatarUrl ? <PreviewImg src={char.avatarUrl} alt={char.name} className="w-full h-full object-cover" /> : <UserRound className="w-4 h-4 text-brand" />}
+                                            </div>
+                                            <p className="text-xs font-semibold text-ink line-clamp-1">{char.name}</p>
+                                          </div>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </>
+                              )}
+                            </>
                           )}
                         </>
                       ) : (
@@ -1262,7 +1390,7 @@ export default function MerchandiseCreatePage() {
                                       className={cn("flex items-center gap-2 px-3 py-2 rounded-full border text-xs font-semibold transition",
                                         isSelected ? "border-brand ring-2 ring-brand/20" : "border-ink/15 hover:border-ink/30")}>
                                       <span
-                                        className={cn("w-4 h-4 rounded-full inline-block shrink-0", opt.value === "White" && "border border-ink/15")}
+                                        className={cn("w-4 h-4 rounded-full inline-block shrink-0 border", opt.value === "white" ? "border-ink/25" : "border-transparent")}
                                         style={{ background: opt.hex }}
                                       />
                                       {opt.label}
@@ -1289,6 +1417,19 @@ export default function MerchandiseCreatePage() {
                                   );
                                 })}
                               </div>
+                            </div>
+
+                            {/* Name under the picture */}
+                            <div>
+                              <label className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-ink-muted mb-2 cursor-pointer">
+                                <input type="checkbox" checked={showName} onChange={(e) => { setShowName(e.target.checked); setDesign(null); }} className="w-4 h-4 accent-brand" />
+                                Print a name under the picture
+                              </label>
+                              {showName && (
+                                <input value={printName} maxLength={16} onChange={(e) => { setPrintName(e.target.value); setDesign(null); }}
+                                  placeholder="SIDDHANT"
+                                  className="w-full max-w-xs rounded-xl border border-ink/15 bg-cream px-4 py-2.5 text-sm font-bold uppercase tracking-wide text-ink focus:outline-none focus:border-brand" />
+                              )}
                             </div>
 
                             {/* Quantity */}
@@ -1419,6 +1560,9 @@ export default function MerchandiseCreatePage() {
                           customTitle={design?.titleText ?? undefined}
                           customSubtitle={design?.subtitle ?? undefined}
                           selectedVariants={selectedVariants}
+                          artUrl={isApparelProduct ? (design?.previewUrl ?? selectedCastUrl) : undefined}
+                          artIsCutOut={isApparelProduct && !!design?.previewUrl}
+                          printName={isApparelProduct && showName ? printName.trim() : undefined}
                           className="w-full"
                         />
                       </div>
