@@ -1,5 +1,7 @@
 import PDFDocument from 'pdfkit';
 
+import { brandBadge } from './brand-badge';
+
 /**
  * T-shirt print files, made from a story's character sheet (the full-body picture of a character on a
  * plain light background that every story keeps in storyVisualState.castSheets).
@@ -96,13 +98,17 @@ export async function buildShirtPrintPdf(art: Buffer, opts: { name?: string | nu
   // A text line is taller than the font size; pdfkit moves text that would cross the page bottom onto a
   // new page, so the line gets its full height plus a little room below.
   const nameBlock = name ? gap + Math.ceil(nameSize * 1.25) + 16 : 0;
+  // The small HeroKids Universe badge under it all (about 1.4 in across).
+  const badge = brandBadge();
+  const badgeSize = 100;
+  const badgeBlock = badge ? badgeSize + 14 : 0;
 
   const boxW = PRINT_AREA.width;
-  const boxH = PRINT_AREA.height - nameBlock;
+  const boxH = PRINT_AREA.height - nameBlock - badgeBlock;
   const scale = Math.min(boxW / artW, boxH / artH);
   const drawW = artW * scale;
   const drawH = artH * scale;
-  const top = (PRINT_AREA.height - (drawH + nameBlock)) / 2;
+  const top = (PRINT_AREA.height - (drawH + nameBlock + badgeBlock)) / 2;
 
   const doc = new PDFDocument({ size: [PRINT_AREA.width, PRINT_AREA.height], margin: 0, info: { Title: name ? `${name} T-shirt print` : 'T-shirt print', Creator: 'HeroKids Universe' } });
   const chunks: Buffer[] = [];
@@ -117,6 +123,7 @@ export async function buildShirtPrintPdf(art: Buffer, opts: { name?: string | nu
     doc.font('Helvetica-Bold').fontSize(fitFontSize(doc, name, nameSize, PRINT_AREA.width - 40)).fillColor(opts.textColor);
     doc.text(name, 0, top + drawH + gap, { width: PRINT_AREA.width, align: 'center', lineBreak: false });
   }
+  if (badge) doc.image(badge, (PRINT_AREA.width - badgeSize) / 2, top + drawH + nameBlock + 14, { width: badgeSize, height: badgeSize });
   doc.end();
   return done;
 }

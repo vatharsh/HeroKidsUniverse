@@ -88,7 +88,7 @@ export class MerchandiseSeedService implements OnModuleInit {
       const colorAttr = await this.upsertAttribute(apparel.id, 'Color', 'color', 'color', true, 1);
       const placementAttr = await this.upsertAttribute(apparel.id, 'Print Placement', 'placement', 'radio', true, 2);
 
-      const sizes = ['2-3Y', '3-4Y', '5-6Y', '7-8Y', '9-10Y', '11-12Y', '13-14Y', '15-16Y', 'S', 'M', 'L', 'XL', 'XXL'];
+      const sizes = ['2-3Y', '3-4Y', '5-6Y', '7-8Y', '9-10Y', '11-12Y', '13-14Y', '15-16Y', 'XS', 'S', 'M', 'L', 'XL', 'XXL'];
       for (const [index, size] of sizes.entries()) {
         await this.upsertAttributeValue(sizeAttr.id, size, size, index, 0, null);
       }
@@ -138,6 +138,7 @@ export class MerchandiseSeedService implements OnModuleInit {
       ['11-12Y', '11–12 Years', 32.0, 22.5, 14.0],
       ['13-14Y', '13–14 Years', 34.0, 24.0, 15.0],
       ['15-16Y', '15–16 Years', 36.0, 25.0, 15.5],
+      ['XS', 'Adult', 36.0, 26.0, 16.0],
       ['S', 'Adult', 38.0, 27.0, 16.5],
       ['M', 'Adult', 40.0, 28.0, 17.5],
       ['L', 'Adult', 42.0, 29.0, 18.5],

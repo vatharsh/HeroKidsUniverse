@@ -16,6 +16,9 @@ out
 .env
 .env.local
 .env.*.local
+# Backups of env files hold secrets too
+.env.bak*
+*.env.bak*
 
 # Logs
 *.log

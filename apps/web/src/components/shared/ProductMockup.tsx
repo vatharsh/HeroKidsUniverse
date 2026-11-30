@@ -225,6 +225,8 @@ function ShirtView({ fill, side, artUrl, artIsCutOut, name, size }: {
               {name}
             </p>
           )}
+          {/* The small HeroKids Universe badge printed under it (as on the print file). */}
+          <img src="/logo.png" alt="" className="mt-1 w-[16%] aspect-square rounded-full object-cover shrink-0" />
         </div>
         {size && side === "front" && (
           <span className="absolute top-1 right-1 bg-white/90 border border-gray-200 rounded-md px-1.5 py-0.5 text-[10px] font-bold text-gray-600">{size}</span>

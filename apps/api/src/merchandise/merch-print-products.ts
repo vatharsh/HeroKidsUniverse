@@ -1,5 +1,7 @@
 import PDFDocument from 'pdfkit';
 
+import { brandBadge } from './brand-badge';
+
 /**
  * Print-ready PDFs for the store's other products, made from a story's own pictures:
  * posters (a page picture), certificates and labels (a cut-out character), sticker sheets (every
@@ -99,9 +101,13 @@ export async function buildPosterPdf(picture: Buffer, opts: { title: string; nam
   doc.restore();
   doc.rect(0, areaH, page.w, band).fill(INK);
   doc.rect(0, areaH, page.w, 6 * k).fill(GOLD);
-  line(doc, opts.title, 40 * k, areaH + 52 * k, page.w - 80 * k, { font: 'Helvetica-Bold', size: 54 * k, min: 22 * k, color: '#FFFFFF' });
-  if (opts.name) line(doc, `Starring ${opts.name}`, 40 * k, areaH + 130 * k, page.w - 80 * k, { font: 'Helvetica', size: 30 * k, color: '#FDE68A' });
-  line(doc, 'HEROKIDS UNIVERSE', 40 * k, areaH + 190 * k, page.w - 80 * k, { font: 'Helvetica-Bold', size: 14 * k, color: '#A78BFA' });
+  const badge = brandBadge();
+  const badgeSize = 150 * k;
+  const textW = page.w - 80 * k - (badge ? badgeSize + 20 * k : 0);
+  line(doc, opts.title, 40 * k, areaH + 52 * k, textW, { font: 'Helvetica-Bold', size: 54 * k, min: 22 * k, color: '#FFFFFF' });
+  if (opts.name) line(doc, `Starring ${opts.name}`, 40 * k, areaH + 130 * k, textW, { font: 'Helvetica', size: 30 * k, color: '#FDE68A' });
+  if (badge) doc.image(badge, page.w - 40 * k - badgeSize, areaH + (band - badgeSize) / 2, { width: badgeSize, height: badgeSize });
+  else line(doc, 'HEROKIDS UNIVERSE', 40 * k, areaH + 190 * k, textW, { font: 'Helvetica-Bold', size: 14 * k, color: '#A78BFA' });
   doc.lineWidth(3 * k).strokeColor('#FFFFFF').opacity(0.55).rect(18 * k, 18 * k, page.w - 36 * k, page.h - 36 * k).stroke().opacity(1);
   doc.end();
   return done;
@@ -132,6 +138,8 @@ export async function buildCertificatePdf(character: Buffer | null, opts: { name
   doc.moveTo(x + textW - 220, H - 120).lineTo(x + textW - 40, H - 120).stroke();
   line(doc, date, x + 40, H - 112, 180, { font: 'Helvetica', size: 11, color: '#6B7280' });
   line(doc, 'The HeroKids Universe team', x + textW - 220, H - 112, 180, { font: 'Helvetica', size: 11, color: '#6B7280' });
+  const seal = brandBadge();
+  if (seal) doc.image(seal, x + textW / 2 - 42, H - 170, { width: 84, height: 84 });
   if (character) await fitImage(doc, character, W * 0.66, 70, W * 0.28, H - 150);
   doc.end();
   return done;
@@ -153,7 +161,17 @@ export async function buildStickerSheetPdf(cast: CastArt[], opts: { title?: stri
   const startX = (A4.w - (cell * cols + gap * (cols - 1))) / 2;
   const small = await Promise.all(cast.map(async (c) => ({ name: c.name, png: openImage(doc, await asSmallPng(c.png, 700)) })));
   const tints = ['#EDE9FE', '#FCE7F3', '#E0F2FE', '#FEF3C7', '#DCFCE7', '#FAE8FF'];
+  const badge = brandBadge();
+  const badgeImg = badge ? openImage(doc, badge) : null;
   for (let i = 0; i < cols * rows; i++) {
+    if (badgeImg && i === cols * rows - 1) {
+      // The last sticker is a HeroKids Universe badge.
+      const x = startX + (i % cols) * (cell + gap);
+      const y = top + Math.floor(i / cols) * (cell + gap);
+      doc.image(badgeImg as unknown as Buffer, x + 4, y + 4, { width: cell - 8, height: cell - 8 });
+      doc.lineWidth(0.8).dash(3, { space: 3 }).strokeColor('#9CA3AF').circle(x + cell / 2, y + cell / 2, cell / 2 - 1).stroke().undash();
+      continue;
+    }
     const c = small[i % small.length];
     const x = startX + (i % cols) * (cell + gap);
     const y = top + Math.floor(i / cols) * (cell + gap);
@@ -183,6 +201,8 @@ export async function buildLabelsPdf(character: Buffer | null, opts: { name: str
   const w = (A4.w - margin * 2 - gap * (cols - 1)) / cols;
   const h = (A4.h - margin * 2 - gap * (rows - 1)) / rows;
   const art = character ? openImage(doc, await asSmallPng(character, 500)) : null;
+  const badge = brandBadge();
+  const badgeImg = badge ? openImage(doc, badge) : null;
   for (let row = 0; row < rows; row++) {
     for (let col = 0; col < cols; col++) {
       const x = margin + col * (w + gap);
@@ -190,9 +210,10 @@ export async function buildLabelsPdf(character: Buffer | null, opts: { name: str
       doc.roundedRect(x, y, w, h, 8).fill((row + col) % 2 ? '#F5F3FF' : '#FFFBEB');
       doc.lineWidth(0.6).dash(3, { space: 3 }).strokeColor('#A1A1AA').roundedRect(x, y, w, h, 8).stroke().undash();
       const artW = art ? h * 0.8 : 0;
+      if (badgeImg && opts.kind === 'school') doc.image(badgeImg as unknown as Buffer, x + w - h * 0.36, y + h * 0.06, { width: h * 0.3, height: h * 0.3 });
       if (art) await fitImage(doc, art, x + 6, y + h * 0.1, artW, h * 0.8);
       const tx = x + 10 + artW;
-      const tw = w - artW - 18;
+      const tw = w - artW - 18 - (badgeImg && opts.kind === 'school' ? h * 0.36 : 0);
       const hasLine2 = opts.kind === 'school' && !!opts.line2?.trim();
       line(doc, opts.name.toUpperCase(), tx, y + (hasLine2 ? h * 0.28 : h / 2 - h * 0.14), tw, { font: 'Helvetica-Bold', size: h * 0.26, min: 7, color: INK, align: 'left' });
       if (hasLine2) line(doc, opts.line2!.trim(), tx, y + h * 0.58, tw, { font: 'Helvetica', size: h * 0.15, min: 6, color: '#6B7280', align: 'left' });
@@ -220,9 +241,11 @@ export async function buildStorybookPdf(opts: { title: string; heroName?: string
     doc.restore();
   }
   doc.rect(0, S * 0.74, S, 4).fill(GOLD);
-  line(doc, opts.title, 30, S * 0.78, S - 60, { font: 'Helvetica-Bold', size: 30, min: 14, color: '#FFFFFF' });
-  if (opts.heroName) line(doc, `Starring ${opts.heroName}`, 30, S * 0.86, S - 60, { font: 'Helvetica', size: 16, color: '#FDE68A' });
-  line(doc, 'HEROKIDS UNIVERSE', 30, S * 0.93, S - 60, { font: 'Helvetica-Bold', size: 10, color: '#A78BFA' });
+  line(doc, opts.title, 30, S * 0.78, S - 140, { font: 'Helvetica-Bold', size: 30, min: 14, color: '#FFFFFF' });
+  if (opts.heroName) line(doc, `Starring ${opts.heroName}`, 30, S * 0.86, S - 140, { font: 'Helvetica', size: 16, color: '#FDE68A' });
+  const badge = brandBadge();
+  if (badge) doc.image(badge, S - 30 - 64, S * 0.74 + (S * 0.26 - 64) / 2, { width: 64, height: 64 });
+  else line(doc, 'HEROKIDS UNIVERSE', 30, S * 0.93, S - 60, { font: 'Helvetica-Bold', size: 10, color: '#A78BFA' });
 
   for (const [i, p] of opts.pages.entries()) {
     doc.addPage({ size: [S, S], margin: 0 });

@@ -121,6 +121,7 @@ const PRODUCT_VARIANTS: Record<string, VariantDef[]> = {
         { value: "11-12Y", label: "11-12Y", priceModifier: 0 },
         { value: "13-14Y", label: "13-14Y", priceModifier: 0 },
         { value: "15-16Y", label: "15-16Y", priceModifier: 0 },
+        { value: "XS",     label: "XS",     priceModifier: 0 },
         { value: "S",      label: "S",      priceModifier: 0 },
         { value: "M",      label: "M",      priceModifier: 0 },
         { value: "L",      label: "L",      priceModifier: 0 },
@@ -171,6 +172,7 @@ const KIDS_SIZES: SizeRow[] = [
 ];
 
 const ADULT_SIZES: SizeRow[] = [
+  { label: "XS",  ageRange: "Adult", chestIn: 36, lengthIn: 26, shoulderIn: 16 },
   { label: "S",   ageRange: "Adult", chestIn: 38, lengthIn: 27, shoulderIn: 16.5 },
   { label: "M",   ageRange: "Adult", chestIn: 40, lengthIn: 28, shoulderIn: 17.5 },
   { label: "L",   ageRange: "Adult", chestIn: 42, lengthIn: 29, shoulderIn: 18.5 },
@@ -334,7 +336,7 @@ function SizeChartModal({ selectedSize, sizeChart, onClose }: {
               <button key={t} type="button" onClick={() => setTab(t)}
                 className={cn("px-4 py-2 rounded-full text-sm font-semibold transition capitalize",
                   tab === t ? "bg-brand text-white" : "bg-ink/5 text-ink-muted hover:bg-ink/10")}>
-                {t === "kids" ? "Kids (2Y–16Y)" : "Adult (S–XXL)"}
+                {t === "kids" ? "Kids (2Y–16Y)" : "Adult (XS–XXL)"}
               </button>
             ))}
           </div>
@@ -387,7 +389,7 @@ function SizeChartModal({ selectedSize, sizeChart, onClose }: {
           <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 flex items-start gap-2">
             <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <p className="text-[11px] text-amber-700 leading-relaxed">
-              Sizes are approximate. Actual garment measurements may vary slightly depending on manufacturing batch and print vendor.
+              How to measure: lay a T-shirt that fits well flat and measure armpit to armpit — double it for the chest. Between two sizes? Pick the bigger one; kids grow fast! Sizes can vary slightly between print batches.
             </p>
           </div>
         </div>
@@ -1501,8 +1503,9 @@ export default function MerchandiseCreatePage() {
                             <div>
                               <div className="flex items-center justify-between mb-2">
                                 <label className="text-xs font-bold uppercase tracking-[0.16em] text-ink-muted">Size</label>
-                                <button type="button" onClick={() => setShowSizeChart(true)} className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand hover:underline">
-                                  <Ruler className="w-3 h-3" /> Size Chart
+                                <button type="button" onClick={() => setShowSizeChart(true)}
+                                  className="inline-flex items-center gap-1.5 rounded-full border border-brand/30 bg-brand/5 px-3 py-1 text-xs font-bold text-brand hover:bg-brand/10">
+                                  <Ruler className="w-3.5 h-3.5" /> Size chart — find the right fit
                                 </button>
                               </div>
                               <p className="text-[10px] font-bold uppercase tracking-wide text-ink-muted mb-1">Kids</p>
@@ -1710,7 +1713,23 @@ export default function MerchandiseCreatePage() {
                   {isOpen && (
                     <div className="px-5 pt-4 pb-5 border-t border-ink/5">
                       {/* Product-specific mockup — always shown once product + assets are chosen */}
-                      <div className="mb-4 rounded-xl overflow-hidden border border-ink/10 bg-ink/[0.02]">
+                      <div className="relative mb-4 rounded-xl overflow-hidden border border-ink/10 bg-ink/[0.02]">
+                        {previewLoading && (
+                          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-white/85 backdrop-blur-[2px] text-center px-6" role="status" aria-live="polite">
+                            <div className="relative w-16 h-16">
+                              <span className="absolute inset-0 rounded-full border-4 border-brand/15" />
+                              <span className="absolute inset-0 rounded-full border-4 border-transparent border-t-brand animate-spin" />
+                              <Sparkles className="absolute inset-0 m-auto w-6 h-6 text-gold animate-pulse" />
+                            </div>
+                            <p className="font-[family-name:var(--font-display)] text-ink text-lg">Making your print file…</p>
+                            <p className="text-xs text-ink-muted max-w-xs">
+                              {isCharacterKind && selectedCastName
+                                ? `Cutting ${selectedCastName} out of the story picture and laying out the print. Takes a few seconds.`
+                                : printKind === "book" ? "Putting every page of the story into a printable book. Takes a few seconds."
+                                : "Laying out your design at print quality. Takes a few seconds."}
+                            </p>
+                          </div>
+                        )}
                         <ProductMockup
                           productSlug={selectedProductSlug}
                           {...(printKind && printKind !== "shirt" ? {
@@ -1758,18 +1777,13 @@ export default function MerchandiseCreatePage() {
                       {!design ? (
                         <button type="button" disabled={previewLoading} onClick={() => void goToPreview()} className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark transition disabled:opacity-40">
                           {previewLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                          {previewLoading ? "Creating design…" : "Confirm & Finalize Design"}
+                          {previewLoading ? "Making your print file…" : "Confirm & Finalize Design"}
                         </button>
                       ) : (
-                        <div className="flex gap-3">
-                          <button type="button" onClick={() => void goToPreview()} disabled={previewLoading} className="inline-flex items-center gap-2 rounded-full border border-ink/15 bg-white px-4 py-2.5 text-sm font-semibold text-ink hover:border-brand hover:text-brand transition disabled:opacity-50">
-                            {previewLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                            Regenerate
-                          </button>
-                          <button type="button" onClick={addToCartAndReset} className="flex-1 inline-flex items-center justify-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark transition">
-                            <ShoppingCart className="w-4 h-4" /> Add to Cart
-                          </button>
-                        </div>
+                        // Made once — changing any choice above starts a fresh design, so there's nothing to "regenerate".
+                        <button type="button" onClick={addToCartAndReset} className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark transition">
+                          <ShoppingCart className="w-4 h-4" /> Add to Cart
+                        </button>
                       )}
                     </div>
                   )}
