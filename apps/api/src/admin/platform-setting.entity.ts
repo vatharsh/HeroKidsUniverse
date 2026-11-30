@@ -56,6 +56,7 @@ export const SETTING_DEFAULTS: Record<string, PlatformSettingDefinition> = {
   AI_DAILY_COST_HARD_LIMIT_USD:   { value: '60',  type: 'number',  description: 'Daily AI spend limit (USD, live only, resets at midnight IST). Once reached, new stories are paused for the day with a friendly message — nobody is charged — and you get an email. 0 = no limit.' },
   AI_MONTHLY_COST_HARD_LIMIT_USD:  { value: '500', type: 'number',  description: 'Monthly AI spend level (USD) that sends an alert email. Does not pause stories.' },
   ALERT_EMAIL:                    { value: 'support@herokidsuniverse.com', type: 'string', description: 'Where AI cost alerts are emailed (once per day / month each). Leave empty to turn alert emails off.' },
+  PRINT_PARTNER_EMAIL:            { value: '', type: 'string', description: 'Print partner email: Admin → Orders → "Send to print partner" emails them the address, items and print files.' },
   FULL_STORY_PAGES:               { value: '6',   type: 'number',  description: 'Pages in a full (paid) story, including the cover' },
   DISPLAY_CURRENCY:               { value: 'INR', type: 'string',  description: 'Primary currency shown in admin dashboards' },
   ENABLE_INDIAN_ENGLISH_NARRATION:{ value: 'true', type: 'boolean', description: 'Enable Indian English narration prompts and voices' },

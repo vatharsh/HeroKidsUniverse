@@ -23,6 +23,7 @@ import { OrderItemAttributeValue } from './order-item-attribute-value.entity';
 import { OrderItem } from './order-item.entity';
 import { StoreAvailabilityService } from '../store-availability.service';
 import { MerchPaymentsService } from './merch-payments.service';
+import { OrderFulfilmentService } from './order-fulfilment.service';
 import { isSandboxFor } from '../../common/sandbox';
 
 /** Pack name for credit-pack orders (they have no order items), from the note written at purchase. */
@@ -87,6 +88,7 @@ export class OrderV2Service {
     private readonly settingsRepo: Repository<PlatformSetting>,
     private readonly store: StoreAvailabilityService,
     private readonly merchPayments: MerchPaymentsService,
+    private readonly fulfilment: OrderFulfilmentService,
   ) {}
 
   /**
@@ -404,11 +406,21 @@ export class OrderV2Service {
     };
   }
 
-  async adminUpdateStatus(orderId: string, newStatus: string, note?: string, adminId?: string) {
+  async adminUpdateStatus(orderId: string, newStatus: string, note?: string, adminId?: string, tracking?: { trackingNumber?: string; trackingUrl?: string }) {
     const order = await this.ordersRepo.findOne({ where: { id: orderId, isDeleted: false } });
     if (!order) throw new NotFoundException('Order not found');
+    if (!Object.values(CommerceOrderStatus).includes(newStatus as CommerceOrderStatus)) throw new BadRequestException('Unknown status');
+    if (newStatus === CommerceOrderStatus.Refunded && order.status !== CommerceOrderStatus.Refunded) {
+      throw new BadRequestException('Use "Refund payment" — it refunds the money through Razorpay and then marks the order refunded');
+    }
     const oldStatus = order.status;
     order.status = newStatus as CommerceOrderStatus;
+    if (tracking?.trackingNumber !== undefined) order.trackingNumber = tracking.trackingNumber.trim() || null;
+    if (tracking?.trackingUrl !== undefined) {
+      const url = tracking.trackingUrl.trim();
+      if (url && !/^https?:\/\//i.test(url)) throw new BadRequestException('Tracking link must start with https://');
+      order.trackingUrl = url || null;
+    }
     await this.ordersRepo.save(order);
     await this.statusHistoryRepo.save(this.statusHistoryRepo.create({
       orderId,
@@ -419,6 +431,11 @@ export class OrderV2Service {
     }));
     if ([CommerceOrderStatus.Cancelled, CommerceOrderStatus.Refunded].includes(order.status)) {
       await this.influencersService.reverseCommissionForOrder(orderId);
+    }
+    // Parents hear when it ships (with tracking) and when it arrives.
+    if (oldStatus !== order.status) {
+      await this.fulfilment.notifyCustomer(orderId, order.status).catch((err: unknown) =>
+        this.logger.warn(`Status email for ${order.orderNumber} failed: ${err instanceof Error ? err.message : String(err)}`));
     }
   }
 

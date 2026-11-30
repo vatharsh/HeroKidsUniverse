@@ -7,6 +7,7 @@ import { InfluencerCommission } from '../../influencers/influencer-commission.en
 import { CouponType } from '../../influencers/influencer-coupon-code.entity';
 import { InfluencersService } from '../../influencers/influencers.service';
 import { MailService } from '../../mail/mail.service';
+import { OrderFulfilmentService } from './order-fulfilment.service';
 import { paymentReceiptEmail, refundIssuedEmail } from '../../mail/payment-receipt-email';
 import { User } from '../../users/user.entity';
 import { OrderStatusHistory } from '../order-status-history.entity';
@@ -51,6 +52,7 @@ export class MerchPaymentsService {
     private readonly dataSource: DataSource,
     private readonly influencersService: InfluencersService,
     @Optional() private readonly mail?: MailService,
+    @Optional() private readonly fulfilment?: OrderFulfilmentService,
   ) {}
 
   /** A Razorpay order for a pending store order's total; remembered on the order's payment row. */
@@ -165,6 +167,8 @@ export class MerchPaymentsService {
       this.logger.error(`Coupon bookkeeping failed for ${paid.order.orderNumber}: ${err instanceof Error ? err.message : String(err)}`));
     await this.sendReceipt(paid.order, paid.split, paid.gst.gstin).catch((err: unknown) =>
       this.logger.warn(`Receipt email for ${paid.order.orderNumber} failed: ${err instanceof Error ? err.message : String(err)}`));
+    await this.fulfilment?.notifyNewPaidOrder(paid.order).catch((err: unknown) =>
+      this.logger.warn(`New-order alert for ${paid.order.orderNumber} failed: ${err instanceof Error ? err.message : String(err)}`));
     this.logger.log(`Store order ${paid.order.orderNumber} paid (₹${paid.order.totalAmount}, ${via})`);
   }
 

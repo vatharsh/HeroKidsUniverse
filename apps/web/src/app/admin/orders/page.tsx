@@ -185,7 +185,88 @@ const packParts = (x: { credits: number; refreshes: number; slots: number }) =>
   [x.credits && `${x.credits} credit${x.credits === 1 ? "" : "s"}`, x.refreshes && `${x.refreshes} refresh${x.refreshes === 1 ? "" : "es"}`, x.slots && `${x.slots} slot${x.slots === 1 ? "" : "s"}`]
     .filter(Boolean).join(", ") || "—";
 
-/** Money refund through Razorpay for a credit pack; takes back the pack's unused credits in proportion. */
+/**
+ * Print partner: the email with the delivery address, the items and their print files. Send it from here
+ * (the order moves to "sent to print"), or copy it and send it yourself.
+ */
+function PartnerPanel({ orderId, status, onSent }: { orderId: string; status: string; onSent: () => void }) {
+  const [email, setEmail] = useState<{ subject: string; text: string; defaultTo: string } | null>(null);
+  const [to, setTo] = useState("");
+  const [note, setNote] = useState("");
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function load() {
+    setOpen(true);
+    if (email) return;
+    const res = await fetch(`${BASE}/admin/v2/orders/${orderId}/partner-email`, { headers: { Authorization: `Bearer ${getAccessToken()}` } });
+    const j = await res.json();
+    if (!res.ok) { setMessage({ ok: false, text: j.message ?? "Couldn't build the email" }); return; }
+    setEmail(j.data);
+    setTo(j.data.defaultTo ?? "");
+  }
+
+  async function send() {
+    if (!window.confirm(`Email this order to ${to || "the print partner"} and mark it "sent to print"?`)) return;
+    setBusy(true); setMessage(null);
+    try {
+      const res = await fetch(`${BASE}/admin/v2/orders/${orderId}/send-to-partner`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${getAccessToken()}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ to: to.trim() || undefined, note: note.trim() || undefined }),
+      });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.message ?? "Send failed");
+      setMessage({ ok: true, text: `Sent to ${j.data.sentTo}. Order is now "sent to print".` });
+      onSent();
+    } catch (e) {
+      setMessage({ ok: false, text: e instanceof Error ? e.message : "Send failed" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copy() {
+    if (!email) return;
+    await navigator.clipboard.writeText(`${email.subject}\n\n${email.text}${note.trim() ? `\n\nNOTE\n${note.trim()}` : ""}`).catch(() => {});
+    setMessage({ ok: true, text: "Copied — paste it into your email to the partner." });
+  }
+
+  const alreadySent = ["sent_to_print", "printing", "shipped", "delivered"].includes(status);
+  return (
+    <>
+      <SectionHeader>Print partner</SectionHeader>
+      {!open ? (
+        <button type="button" onClick={() => void load()}
+          className="w-full rounded-xl border border-violet-200 bg-violet-50 px-4 py-2.5 text-xs font-bold text-violet-700 hover:bg-violet-100">
+          {alreadySent ? "Email the print partner again…" : "Send to print partner…"}
+        </button>
+      ) : (
+        <div className="space-y-2">
+          {email && (
+            <pre className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-xl border border-gray-100 bg-gray-50 p-3 text-[11px] leading-snug text-gray-700">{email.subject}{"\n\n"}{email.text}</pre>
+          )}
+          <input type="email" value={to} onChange={e => setTo(e.target.value)} placeholder="partner@printshop.com (save it in Settings)"
+            className="w-full rounded-xl border border-gray-200 px-3 py-2 text-xs outline-none focus:border-violet-400" />
+          <input type="text" value={note} onChange={e => setNote(e.target.value)} placeholder="Note for the partner (optional)"
+            className="w-full rounded-xl border border-gray-200 px-3 py-2 text-xs outline-none focus:border-violet-400" />
+          <div className="flex gap-2">
+            <button type="button" onClick={() => void copy()} disabled={!email}
+              className="flex-1 rounded-xl border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40">Copy email</button>
+            <button type="button" onClick={() => void send()} disabled={busy || !email}
+              className="flex-1 rounded-xl bg-violet-600 px-3 py-2 text-xs font-bold text-white hover:bg-violet-700 disabled:opacity-40">
+              {busy ? "Sending…" : "Send email"}
+            </button>
+          </div>
+        </div>
+      )}
+      {message && <p className={`mt-2 text-xs ${message.ok ? "text-emerald-600" : "text-red-500"}`}>{message.text}</p>}
+    </>
+  );
+}
+
+/** Money refund through Razorpay (full or part). Credit packs also take back their unused credits in proportion. */
 function RefundPanel({ orderId, onRefunded }: { orderId: string; onRefunded: () => void }) {
   const [preview, setPreview] = useState<RefundPreview | null>(null);
   const [amount, setAmount] = useState("");
@@ -225,7 +306,7 @@ function RefundPanel({ orderId, onRefunded }: { orderId: string; onRefunded: () 
       const j = await res.json();
       if (!res.ok) throw new Error(j.message ?? "Refund failed");
       const d = j.data;
-      setMessage({ ok: true, text: `Refunded ₹${d.amount}${d.full ? " (full)" : ""}. Took back ${packParts(d.takenBack)}. The parent has been emailed.` });
+      setMessage({ ok: true, text: `Refunded ₹${d.amount}${d.full ? " (full)" : ""}.${d.takenBack ? ` Took back ${packParts(d.takenBack)}.` : ""} The parent has been emailed.` });
       onRefunded();
     } catch (e) {
       setMessage({ ok: false, text: e instanceof Error ? e.message : "Refund failed" });
@@ -238,14 +319,15 @@ function RefundPanel({ orderId, onRefunded }: { orderId: string; onRefunded: () 
   const goodwill = Number(amount) > preview.suggestedAmount + 0.009;
   const extra = Math.round((Number(amount) - preview.suggestedAmount) * 100) / 100;
   const usedCredits = Math.max(0, preview.granted.credits - preview.unused.credits);
+  const isPack = preview.granted.credits + preview.granted.refreshes + preview.granted.slots > 0;
   return (
     <>
       <SectionHeader>Refund payment</SectionHeader>
       <div className="rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 space-y-0">
         <Row label="Paid" value={`₹${preview.paid.toLocaleString()}`} />
         {preview.alreadyRefunded > 0 && <Row label="Already refunded" value={`₹${preview.alreadyRefunded.toLocaleString()}`} />}
-        <Row label="Pack gave" value={packParts(preview.granted)} />
-        <Row label="Still unused" value={packParts(preview.unused)} />
+        {isPack && <Row label="Pack gave" value={packParts(preview.granted)} />}
+        {isPack && <Row label="Still unused" value={packParts(preview.unused)} />}
         {preview.paymentId && <Row label="Razorpay payment" value={<span className="font-mono text-[11px]">{preview.paymentId}</span>} />}
       </div>
       {preview.refundable ? (
@@ -508,7 +590,11 @@ function ViewDrawer({ orderId, orderNumber, onClose }: { orderId: string; orderN
                 </>
               )}
 
-              {detail.orderType === "credit_purchase" && (
+              {(detail.orderType === "physical" || detail.orderType === "mixed") && detail.status !== "pending_payment" && (
+                <PartnerPanel orderId={detail.id} status={detail.status} onSent={() => setReloadKey(k => k + 1)} />
+              )}
+
+              {detail.status !== "pending_payment" && (
                 <RefundPanel orderId={detail.id} onRefunded={() => setReloadKey(k => k + 1)} />
               )}
 
@@ -543,6 +629,8 @@ function ViewDrawer({ orderId, orderNumber, onClose }: { orderId: string; orderN
 
 function EditDrawer({ order, onClose, onSaved }: { order: Order; onClose: () => void; onSaved: () => void }) {
   const [status, setStatus] = useState(order.status);
+  const [trackingNumber, setTrackingNumber] = useState(order.trackingNumber ?? "");
+  const [trackingUrl, setTrackingUrl] = useState(order.trackingUrl ?? "");
   const [note, setNote] = useState("");
   const [adminNotes, setAdminNotes] = useState(order.adminNotes ?? "");
   const [saving, setSaving] = useState(false);
@@ -558,7 +646,11 @@ function EditDrawer({ order, onClose, onSaved }: { order: Order; onClose: () => 
       const res = await fetch(`${BASE}/admin/v2/orders/${order.id}/status`, {
         method: "PATCH",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ status, note: note || undefined }),
+        body: JSON.stringify({
+          status,
+          note: note || undefined,
+          ...(status === "shipped" ? { trackingNumber, trackingUrl } : {}),
+        }),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({})) as { message?: string };
@@ -619,7 +711,20 @@ function EditDrawer({ order, onClose, onSaved }: { order: Order; onClose: () => 
             >
               {ORDER_STATUSES.filter(Boolean).map(s => <option key={s} value={s}>{s}</option>)}
             </select>
+            {status === "refunded" && order.status !== "refunded" && (
+              <p className="mt-1.5 text-[11px] text-amber-600">To refund money, use “Refund payment” in the order details — it refunds through Razorpay and marks the order refunded.</p>
+            )}
           </div>
+
+          {status === "shipped" && (
+            <div className="space-y-2">
+              <label className="text-gray-500 text-xs block">Tracking (emailed to the parent)</label>
+              <input value={trackingNumber} onChange={e => setTrackingNumber(e.target.value)} placeholder="Tracking number"
+                className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-gray-800 text-sm focus:outline-none focus:border-violet-400" />
+              <input value={trackingUrl} onChange={e => setTrackingUrl(e.target.value)} placeholder="https://courier.com/track/…"
+                className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-gray-800 text-sm focus:outline-none focus:border-violet-400" />
+            </div>
+          )}
 
           <div>
             <label className="text-gray-500 text-xs block mb-1.5">Note for this status change (optional)</label>
