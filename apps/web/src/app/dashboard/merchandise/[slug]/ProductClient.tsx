@@ -374,13 +374,13 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
             <input value={printName} maxLength={24} placeholder="Name" aria-label="Name" onChange={(e) => setPrintName(e.target.value)}
               className="mb-2 w-full rounded-2xl border border-ink/10 bg-white px-4 py-3 text-sm text-ink focus:outline-none focus:border-brand" />
             <div className="grid grid-cols-3 gap-2">
-              {([["className", "Class", 12], ["section", "Section", 7], ["rollNo", "Roll no.", 8]] as const).map(([key, label, max]) => (
+              {([["className", "Class", 12], ["rollNo", "Roll no.", 8], ["section", "Section", 7]] as const).map(([key, label, max]) => (
                 <input key={key} value={labelFields[key]} maxLength={max} placeholder={label} aria-label={label}
                   onChange={(e) => setLabelFields((f) => ({ ...f, [key]: e.target.value }))}
                   className="w-full rounded-2xl border border-ink/10 bg-white px-4 py-3 text-sm text-ink focus:outline-none focus:border-brand" />
               ))}
             </div>
-            <p className="text-xs text-ink-muted mt-1.5">Each label has Name, Class, Section, Roll No. and Subject lines — leave any blank to write it in by hand.</p>
+            <p className="text-xs text-ink-muted mt-1.5">Each label has Name, Class, Roll No., Section and Subject lines — leave any blank to write it in by hand.</p>
           </Field>
         )}
 
