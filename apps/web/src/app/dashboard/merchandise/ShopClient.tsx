@@ -82,7 +82,7 @@ function ShopGrid({ physicalEnabled }: { physicalEnabled: boolean }) {
                   <div className={cn("w-full pointer-events-none", kind !== "shirt" ? "max-w-[220px]" : p.slug === "hero_hoodie" ? "max-w-[170px]" : "max-w-[200px]")}>
                     <ProductMockup
                       productSlug={p.slug}
-                      selectedVariants={kind === "shirt" ? { color: p.slug === "hero_apparel" ? "purple" : "navy", placement: "front_center" } : undefined}
+                      selectedVariants={kind === "shirt" ? { color: ({ hero_apparel: "grey_melange", hero_sweatshirt: "maroon" } as Record<string, string>)[p.slug] ?? "navy", placement: "front_center" } : undefined}
                       artUrl={kind === "shirt" ? heroArt : undefined}
                       artIsCutOut
                       bare

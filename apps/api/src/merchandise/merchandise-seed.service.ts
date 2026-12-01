@@ -84,22 +84,15 @@ export class MerchandiseSeedService implements OnModuleInit {
 
   private async seedAttributes() {
     const storybook = await this.productsRepo.findOne({ where: { slug: 'printed_storybook' } });
-    const tshirtColors = [
-      ['white', 'White', '#FFFFFF'],
-      ['black', 'Black', '#111111'],
-      ['purple', 'Purple', '#7C3AED'],
-      ['sky_blue', 'Sky Blue', '#0EA5E9'],
-      ['yellow', 'Yellow', '#F59E0B'],
-    ] as const;
-    // Winter garments: the warmer colours sweatshirts and hoodies usually come in.
-    const winterColors = [
+    // One colour range for every garment (T-shirt, sweatshirt, hoodie).
+    const garmentColors = [
       ['navy', 'Navy', '#1E2A4A'],
       ['maroon', 'Maroon', '#7A1F2B'],
       ['grey_melange', 'Grey Melange', '#A3A3A3'],
       ['black', 'Black', '#111111'],
       ['white', 'White', '#FFFFFF'],
     ] as const;
-    for (const [slug, colors] of [['hero_apparel', tshirtColors], ['hero_sweatshirt', winterColors], ['hero_hoodie', winterColors]] as const) {
+    for (const [slug, colors] of [['hero_apparel', garmentColors], ['hero_sweatshirt', garmentColors], ['hero_hoodie', garmentColors]] as const) {
       const garment = await this.productsRepo.findOne({ where: { slug } });
       if (!garment) continue;
       const sizeAttr = await this.upsertAttribute(garment.id, 'Size', 'size', 'select', true, 0);
