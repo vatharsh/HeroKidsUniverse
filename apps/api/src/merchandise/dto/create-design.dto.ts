@@ -66,6 +66,11 @@ export class CreateDesignDto {
   @IsBoolean()
   showName?: boolean;
 
+  /** School labels: Class / Section / Roll No. printed on the label (blank = a line to write on). */
+  @IsOptional()
+  @IsObject()
+  labelFields?: { className?: string; section?: string; rollNo?: string };
+
   /** Posters: which of the story's pictures (its page number; 0 = the cover). */
   @IsOptional()
   @IsInt()

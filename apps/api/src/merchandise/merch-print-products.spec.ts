@@ -16,7 +16,7 @@ describe('store product PDFs', () => {
     expect(pageCount(await buildPosterPdf(pic, { title: 'A very long story title that has to shrink to fit on one line', name: 'Siddhant' }))).toBe(1);
     expect(pageCount(await buildCertificatePdf(char, { name: 'Siddhant', storyTitle: 'The Golden Lamp' }))).toBe(1);
     expect(pageCount(await buildLabelsPdf(char, { name: 'Siddhant', kind: 'pencil' }))).toBe(1);
-    expect(pageCount(await buildLabelsPdf(char, { name: 'Siddhant Vats', line2: 'Class 2B', kind: 'school' }))).toBe(1);
+    expect(pageCount(await buildLabelsPdf(char, { name: 'Siddhant Vats', kind: 'school', fields: { className: '2', section: 'B' } }))).toBe(1);
   });
 
   it('a label sheet stores the picture once, not once per label', async () => {

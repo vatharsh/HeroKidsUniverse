@@ -40,7 +40,7 @@ import { UploadService } from '../upload/upload.service';
 import { CatalogProductType, Product } from './catalog/product.entity';
 import { buildEmblemArtwork, canLetter } from './merch-emblem';
 import { buildShirtPrintPdf, cutOutCharacter, nameColorFor } from './merch-print';
-import { asPrintJpeg, buildCertificatePdf, buildLabelsPdf, buildPosterPdf, buildStickerSheetPdf, buildStorybookPdf } from './merch-print-products';
+import { asPrintJpeg, buildCertificatePdf, buildLabelsPdf, buildPosterPdf, buildStickerSheetPdf, buildStorybookPdf, type SchoolLabelFields } from './merch-print-products';
 
 /** The T-shirt product: printed with a character from one of the hero's stories. */
 export const SHIRT_SLUG = 'hero_apparel';
@@ -191,6 +191,7 @@ export class MerchandiseService {
         quantity: dto.quantity ?? 1,
         selectedVariants,
         printKind: kind,
+        labelFields: kind === 'school' ? cleanLabelFields(dto.labelFields) : null,
         shirtArt: art,
         picture,
         printName,
@@ -618,7 +619,11 @@ export class MerchandiseService {
       pdf = await buildCertificatePdf(preview, { name: name ?? 'Hero', title, reason: line2, storyTitle: story.title });
     } else if (kind === 'pencil' || kind === 'school') {
       preview = await characterPng();
-      pdf = await buildLabelsPdf(preview, { name: name ?? 'Hero', line2, kind });
+      pdf = await buildLabelsPdf(preview, {
+        name: name ?? 'Hero',
+        kind,
+        fields: (design.data?.labelFields as SchoolLabelFields | null | undefined) ?? undefined,
+      });
     } else if (kind === 'poster') {
       const pic = design.data?.picture as StoryPicture | undefined;
       if (!pic?.sourceUrl) throw new BadRequestException('This design has no picture picked — choose one again');
@@ -942,6 +947,12 @@ export function pickStoryPicture(story: Story | null, pageNumber?: number): Stor
   const cover = story?.coverImageUrl ?? pages[0]?.imageUrl;
   if (!cover) throw new BadRequestException('This story has no pictures to print yet');
   return { pageNumber: 0, sourceUrl: cover };
+}
+
+/** School label details, trimmed and kept short (they're printed on a small label). */
+function cleanLabelFields(input?: Record<string, unknown>): SchoolLabelFields {
+  const pick = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) || null : null);
+  return { className: pick(input?.className, 12), section: pick(input?.section, 6), rollNo: pick(input?.rollNo, 8) };
 }
 
 /** Keeps only short string keys and values (size, colour, placement…). */

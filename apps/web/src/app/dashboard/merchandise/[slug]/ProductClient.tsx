@@ -85,6 +85,8 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
   const [showName, setShowName] = useState(true);
   const [titleText, setTitleText] = useState("");
   const [subtitle, setSubtitle] = useState("");
+  // School labels: printed on the label when filled, else left as a line to write on.
+  const [labelFields, setLabelFields] = useState({ className: "", section: "", rollNo: "" });
   const [variants, setVariants] = useState<Record<string, string>>(() => {
     // Sensible starting choices — except size, which the parent must pick on purpose.
     const v: Record<string, string> = {};
@@ -116,7 +118,7 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
   // ── The design (artwork + print file), rebuilt when an artwork choice changes ──
   const ready = !isCharacterKind || (cast.length ? !!castName : !!avatarPick);
   const nameMissing = NAME_REQUIRED.includes(kind) && !printName.trim();
-  const artKey = JSON.stringify({ slug: product.slug, storyId, castName: cast.length ? castName : null, avatar: cast.length ? null : avatarPick, pageNumber, printName: showName ? printName.trim() : "", showName, titleText: titleText.trim(), subtitle: subtitle.trim() });
+  const artKey = JSON.stringify({ slug: product.slug, storyId, castName: cast.length ? castName : null, avatar: cast.length ? null : avatarPick, pageNumber, printName: showName ? printName.trim() : "", showName, titleText: titleText.trim(), subtitle: subtitle.trim(), labelFields: kind === "school" ? labelFields : null });
   // Every design made on this visit, by its choices — going back to one shows it instantly.
   const [built, setBuilt] = useState<Record<string, MerchandiseDesign>>({});
   // The text the last build started with, to tell typing (wait) from picking (build now).
@@ -133,7 +135,7 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
   useEffect(() => {
     if (!ready || nameMissing || built[artKey]) return;
     const key = artKey;
-    const text = JSON.stringify([printName.trim(), titleText.trim(), subtitle.trim(), showName]);
+    const text = JSON.stringify([printName.trim(), titleText.trim(), subtitle.trim(), showName, labelFields]);
     // Text differs from what the last build started with → the parent is typing: wait for a pause.
     const typing = text !== lastText.current;
     const timer = setTimeout(async () => {
@@ -153,6 +155,7 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
           pageNumber: kind === "poster" ? pageNumber : undefined,
           titleText: titleText.trim() || undefined,
           subtitle: subtitle.trim() || undefined,
+          labelFields: kind === "school" ? labelFields : undefined,
           selectedVariants: variants,
         });
         const made = await generateMerchandisePreview(created.id);
@@ -332,11 +335,23 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
               className="w-full rounded-2xl border border-ink/10 bg-white px-4 py-3 text-sm text-ink focus:outline-none focus:border-brand" />
           </Field>
         )}
-        {(kind === "certificate" || kind === "school") && (
-          <Field label={kind === "school" ? "Class / school (optional)" : "Awarded for (optional)"}>
-            <input value={subtitle} maxLength={kind === "school" ? 40 : 90} onChange={(e) => setSubtitle(e.target.value)}
-              placeholder={kind === "school" ? "Class 2B · Delhi Public School" : `for extraordinary courage in “${story.title ?? "the story"}”`}
+        {kind === "certificate" && (
+          <Field label="Awarded for (optional)">
+            <input value={subtitle} maxLength={90} onChange={(e) => setSubtitle(e.target.value)}
+              placeholder={`for extraordinary courage in “${story.title ?? "the story"}”`}
               className="w-full rounded-2xl border border-ink/10 bg-white px-4 py-3 text-sm text-ink focus:outline-none focus:border-brand" />
+          </Field>
+        )}
+        {kind === "school" && (
+          <Field label="Class, section & roll no. (optional)">
+            <div className="grid grid-cols-3 gap-2">
+              {([["className", "Class", 12], ["section", "Section", 6], ["rollNo", "Roll no.", 8]] as const).map(([key, label, max]) => (
+                <input key={key} value={labelFields[key]} maxLength={max} placeholder={label} aria-label={label}
+                  onChange={(e) => setLabelFields((f) => ({ ...f, [key]: e.target.value }))}
+                  className="w-full rounded-2xl border border-ink/10 bg-white px-4 py-3 text-sm text-ink focus:outline-none focus:border-brand" />
+              ))}
+            </div>
+            <p className="text-xs text-ink-muted mt-1.5">Leave any blank to write it in by hand. Each label also has a Subject line.</p>
           </Field>
         )}
 

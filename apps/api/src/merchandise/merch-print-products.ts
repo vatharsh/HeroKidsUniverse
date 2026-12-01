@@ -190,37 +190,65 @@ export async function buildStickerSheetPdf(cast: CastArt[], opts: { title?: stri
 
 // ── Name labels ──────────────────────────────────────────────────────────────
 
+/** School label details: printed when given, else left as a line to write on. */
+export interface SchoolLabelFields { className?: string | null; section?: string | null; rollNo?: string | null }
+
 /**
- * A4 sheet of name labels with the character: pencil labels are small (3 × 10), school labels larger
- * (2 × 6) with a second line (class / school). Dashed lines are the cut lines.
+ * A4 sheet of name labels with the character. Pencil labels are small (3 × 10): character + name.
+ * School (notebook) labels are bigger (2 × 5): the name, then Class / Section / Roll No. lines — filled in
+ * when the parent typed them, otherwise blank lines to write on. Dashed lines are the cut lines.
  */
-export async function buildLabelsPdf(character: Buffer | null, opts: { name: string; line2?: string | null; kind: 'pencil' | 'school' }): Promise<Buffer> {
+export async function buildLabelsPdf(character: Buffer | null, opts: { name: string; kind: 'pencil' | 'school'; fields?: SchoolLabelFields }): Promise<Buffer> {
   const { doc, done } = newDoc([A4.w, A4.h], `${opts.name} — ${opts.kind} labels`);
-  const [cols, rows] = opts.kind === 'pencil' ? [3, 10] : [2, 6];
-  const margin = 28, gap = 8;
+  const school = opts.kind === 'school';
+  const [cols, rows] = school ? [2, 5] : [3, 10];
+  const margin = 28, gap = school ? 12 : 8;
   const w = (A4.w - margin * 2 - gap * (cols - 1)) / cols;
   const h = (A4.h - margin * 2 - gap * (rows - 1)) / rows;
   const art = character ? openImage(doc, await asSmallPng(character, 500)) : null;
   const badge = brandBadge();
-  const badgeImg = badge ? openImage(doc, badge) : null;
+  const badgeImg = badge && school ? openImage(doc, badge) : null;
   for (let row = 0; row < rows; row++) {
     for (let col = 0; col < cols; col++) {
       const x = margin + col * (w + gap);
       const y = margin + row * (h + gap);
-      doc.roundedRect(x, y, w, h, 8).fill((row + col) % 2 ? '#F5F3FF' : '#FFFBEB');
-      doc.lineWidth(0.6).dash(3, { space: 3 }).strokeColor('#A1A1AA').roundedRect(x, y, w, h, 8).stroke().undash();
-      const artW = art ? h * 0.8 : 0;
-      if (badgeImg && opts.kind === 'school') doc.image(badgeImg as unknown as Buffer, x + w - h * 0.36, y + h * 0.06, { width: h * 0.3, height: h * 0.3 });
-      if (art) await fitImage(doc, art, x + 6, y + h * 0.1, artW, h * 0.8);
-      const tx = x + 10 + artW;
-      const tw = w - artW - 18 - (badgeImg && opts.kind === 'school' ? h * 0.36 : 0);
-      const hasLine2 = opts.kind === 'school' && !!opts.line2?.trim();
-      line(doc, opts.name.toUpperCase(), tx, y + (hasLine2 ? h * 0.28 : h / 2 - h * 0.14), tw, { font: 'Helvetica-Bold', size: h * 0.26, min: 7, color: INK, align: 'left' });
-      if (hasLine2) line(doc, opts.line2!.trim(), tx, y + h * 0.58, tw, { font: 'Helvetica', size: h * 0.15, min: 6, color: '#6B7280', align: 'left' });
+      doc.roundedRect(x, y, w, h, 10).fill((row + col) % 2 ? '#F5F3FF' : '#FFFBEB');
+      doc.lineWidth(0.6).dash(3, { space: 3 }).strokeColor('#A1A1AA').roundedRect(x, y, w, h, 10).stroke().undash();
+      if (!school) {
+        const artW = art ? h * 0.8 : 0;
+        if (art) await fitImage(doc, art, x + 6, y + h * 0.1, artW, h * 0.8);
+        line(doc, opts.name.toUpperCase(), x + 10 + artW, y + h / 2 - h * 0.14, w - artW - 18, { font: 'Helvetica-Bold', size: h * 0.26, min: 7, color: INK, align: 'left' });
+        continue;
+      }
+
+      // School label: character on the left, the name, then three write-in rows.
+      const artW = art ? w * 0.26 : 0;
+      if (art) await fitImage(doc, art, x + 8, y + 8, artW, h - 16);
+      if (badgeImg) doc.image(badgeImg as unknown as Buffer, x + w - 30, y + 7, { width: 22, height: 22 });
+      const tx = x + 14 + artW;
+      const tw = x + w - 12 - tx;
+      line(doc, opts.name.toUpperCase(), tx, y + 12, tw - 28, { font: 'Helvetica-Bold', size: 17, min: 9, color: INK, align: 'left' });
+      const f = opts.fields ?? {};
+      const rowsY = [y + h * 0.45, y + h * 0.66, y + h * 0.87];
+      // Row 1: Class ____  Section ____ ; Row 2: Roll No. ____ ; Row 3: Subject ____ (for each notebook)
+      field(doc, 'Class', f.className, tx, rowsY[0], tw * 0.55);
+      field(doc, 'Sec.', f.section, tx + tw * 0.6, rowsY[0], tw * 0.4);
+      field(doc, 'Roll No.', f.rollNo, tx, rowsY[1], tw);
+      field(doc, 'Subject', null, tx, rowsY[2], tw);
     }
   }
   doc.end();
   return done;
+}
+
+/** "Class ________" — a small grey label, a line to write on, and the value on it when there is one. */
+function field(doc: PDFKit.PDFDocument, label: string, value: string | null | undefined, x: number, baseline: number, width: number) {
+  doc.font('Helvetica').fontSize(8.5);
+  const lw = doc.widthOfString(label) + 5;
+  doc.fillColor('#6B7280').text(label, x, baseline - 9, { lineBreak: false, height: 12 });
+  doc.lineWidth(0.7).strokeColor('#9CA3AF').moveTo(x + lw, baseline + 2).lineTo(x + width - 4, baseline + 2).stroke();
+  const v = value?.trim();
+  if (v) line(doc, v, x + lw + 3, baseline - 11, width - lw - 8, { font: 'Helvetica-Bold', size: 11, min: 7, color: INK, align: 'left' });
 }
 
 // ── Printed storybook ────────────────────────────────────────────────────────
