@@ -41,7 +41,7 @@ export default function CartDrawer({ open, onClose }: { open: boolean; onClose: 
             <div className="w-16 h-16 rounded-full bg-brand/10 flex items-center justify-center"><ShoppingBag className="w-7 h-7 text-brand" /></div>
             <p className="font-semibold text-ink">Your cart is empty</p>
             <p className="text-sm text-ink-muted">Turn your hero&apos;s story into something they can wear, stick or hang on the wall.</p>
-            <button type="button" onClick={onClose} className="mt-2 rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark">Keep shopping</button>
+            <Link href="/dashboard/merchandise" onClick={onClose} className="mt-2 rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark">Keep shopping</Link>
           </div>
         ) : (
           <>
@@ -87,7 +87,7 @@ export default function CartDrawer({ open, onClose }: { open: boolean; onClose: 
                 className="block w-full rounded-full bg-brand py-3.5 text-center text-sm font-bold text-white hover:bg-brand-dark">
                 Checkout
               </Link>
-              <button type="button" onClick={onClose} className="block w-full text-center text-sm font-semibold text-ink-muted hover:text-ink">Keep shopping</button>
+              <Link href="/dashboard/merchandise" onClick={onClose} className="block w-full text-center text-sm font-semibold text-ink-muted hover:text-ink">Keep shopping</Link>
             </footer>
           </>
         )}
