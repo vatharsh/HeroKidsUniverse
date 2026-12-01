@@ -1,6 +1,7 @@
 import PDFDocument from 'pdfkit';
 
 import { brandBadge } from './brand-badge';
+import { cloudPath, pillowPath, shinePath, tailPath, thoughtTrail } from '../common/comic-bubble';
 import { bangers, canLetter, type Glyph } from './merch-emblem';
 
 /**
@@ -365,8 +366,7 @@ function drawBubble(doc: PDFKit.PDFDocument, b: BookBubble, pic: { x: number; y:
   const r = b.bubbleRect!;
   const style = b.bubbleStyle ?? 'normal';
   const fill = style === 'surprised' ? '#FFF9C4' : style === 'whisper' ? '#F0F0F0' : '#FFFFFF';
-  const radius = style === 'surprised' ? 4 : style === 'thinking' ? 16 : 10;
-  const pad = { x: 8, y: 6 };
+  const pad = style === 'thinking' ? { x: 24, y: 14 } : { x: 10, y: 7 };
   const nameSize = 8.5;
   const textSize = style === 'whisper' ? 11.5 : 13;
 
@@ -390,41 +390,43 @@ function drawBubble(doc: PDFKit.PDFDocument, b: BookBubble, pic: { x: number; y:
   x = Math.min(Math.max(x, pic.x + 4), pic.x + pic.w - w - 4);
   y = Math.min(Math.max(y, pic.y + 4), pic.y + pic.h - h - 4);
 
-  // Tail: from the bubble's edge to the speaker (as the reader's precise tail does).
-  if (b.anchorPoint) {
-    const ax = pic.x + (b.anchorPoint.x / 100) * pic.w;
-    const ay = pic.y + (b.anchorPoint.y / 100) * pic.h;
-    const cx = x + w / 2, cy = y + h / 2;
-    const dx = ax - cx, dy = ay - cy;
-    let sx: number, sy: number;
-    if (Math.abs(dx) > Math.abs(dy)) {
-      sx = dx > 0 ? x + w - 6 : x + 6;
-      sy = Math.min(y + h - 8, Math.max(y + 8, ay));
-    } else {
-      sy = dy > 0 ? y + h - 6 : y + 6;
-      sx = Math.min(x + w - 12, Math.max(x + 12, ax));
+  // The comic shapes shared with the reader and the videos (common/comic-bubble.ts), in the bubble's own
+  // coordinates: shadow → outlines → fills (so the tail joins the body in one outline) → shine marks.
+  const tip = b.anchorPoint
+    ? { x: pic.x + (b.anchorPoint.x / 100) * pic.w - x, y: pic.y + (b.anchorPoint.y / 100) * pic.h - y }
+    : null;
+  doc.save().translate(x, y);
+  if (style === 'thinking') {
+    const body = cloudPath(w, h);
+    const dots = tip ? thoughtTrail(w, h, tip) : [];
+    const shapes = (paint: (d?: string, e?: readonly [number, number, number, number]) => void) => {
+      paint(body);
+      dots.forEach((e) => paint(undefined, e));
+    };
+    doc.save().translate(3, 4);
+    shapes((d, e) => (d ? doc.path(d) : doc.ellipse(e![0], e![1], e![2], e![3])).fill('#6b6b6b'));
+    doc.restore();
+    doc.lineWidth(2.4).lineJoin('round');
+    shapes((d, e) => (d ? doc.path(d) : doc.ellipse(e![0], e![1], e![2], e![3])).fillAndStroke('#FFFFFF', '#000000'));
+  } else {
+    const body = pillowPath(w, h);
+    const tail = tip ? tailPath(w, h, tip) : null;
+    if (style !== 'whisper') {
+      doc.save().translate(2.5, 3.5).fillOpacity(0.9);
+      doc.path(body).fill('#000');
+      if (tail) doc.path(tail).fill('#000');
+      doc.restore();
     }
-    const len = Math.hypot(ax - sx, ay - sy) || 1;
-    // Stop short of the face so the tail points at it rather than covering it.
-    const ex = sx + (ax - sx) * Math.max(0.35, 1 - 10 / len);
-    const ey = sy + (ay - sy) * Math.max(0.35, 1 - 10 / len);
-    const nx = (-(ey - sy) / len) * 7, ny = ((ex - sx) / len) * 7;
-    if (style === 'thinking') {
-      [0.45, 0.7, 0.9].forEach((t, k) => {
-        doc.circle(sx + (ex - sx) * t, sy + (ey - sy) * t, 4 - k).fillAndStroke(fill, '#000');
-      });
-    } else {
-      doc.lineWidth(1.6).polygon([sx + nx, sy + ny], [sx - nx, sy - ny], [ex, ey]).fillAndStroke(fill, '#000');
-    }
+    doc.lineWidth(style === 'excited' || style === 'surprised' ? 4.2 : 3.6).lineJoin('round').strokeColor(style === 'whisper' ? '#555' : '#000');
+    if (style === 'whisper') doc.dash(4, { space: 3 });
+    doc.path(body).stroke();
+    if (tail) doc.path(tail).stroke();
+    doc.undash();
+    doc.path(body).fill(fill);
+    if (tail) doc.path(tail).fill(fill);
+    if (style !== 'whisper') doc.lineWidth(1.1).lineCap('round').path(shinePath(w, h)).stroke('#000');
   }
-
-  // Box with a comic drop shadow.
-  if (style !== 'whisper') doc.roundedRect(x + 2.5, y + 2.5, w, h, radius).fillOpacity(0.85).fill('#000').fillOpacity(1);
-  doc.lineWidth(style === 'excited' || style === 'surprised' ? 2.2 : 1.6);
-  if (style === 'whisper') doc.dash(3, { space: 2 });
-  if (style === 'thinking') doc.dash(1.5, { space: 2 });
-  doc.roundedRect(x, y, w, h, radius).fillAndStroke(fill, style === 'whisper' ? '#555' : '#000');
-  doc.undash();
+  doc.restore();
 
   let ty = y + pad.y;
   if (b.speakerName) {

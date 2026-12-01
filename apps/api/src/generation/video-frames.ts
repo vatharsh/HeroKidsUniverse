@@ -1,4 +1,6 @@
-import { createCanvas, GlobalFonts, loadImage, type Image, type SKRSContext2D } from '@napi-rs/canvas';
+import { createCanvas, GlobalFonts, loadImage, Path2D, type Image, type SKRSContext2D } from '@napi-rs/canvas';
+
+import { cloudPath, pillowPath, shinePath, tailPath, thoughtTrail } from '../common/comic-bubble';
 
 /**
  * Draws the still frames for the story video: cover, one per page (illustration + speech bubbles + page text,
@@ -104,10 +106,14 @@ function drawBubbles(ctx: SKRSContext2D, bubbles: FrameBubble[], box: { x: numbe
 
   bubbles.slice(0, 2).forEach((b, i) => {
     const detected = b.layoutSource === 'detected' && b.bubbleRect && b.anchorPoint;
+    const thinking = b.bubbleStyle === 'thinking';
     const width = detected ? b.bubbleRect!.width * s : box.size * 0.44;
+    // A cloud's usable middle is smaller than its outline — more room around the words.
+    const padX = thinking ? pad * 2.4 : pad * 1.3;
+    const padY = thinking ? pad * 1.8 : pad;
     ctx.font = `${textSize}px Bangers`;
-    const lines = wrap(ctx, b.text.toUpperCase(), width - pad * 2);
-    const height = pad * 2 + nameSize + 6 + lines.length * textSize * 1.12;
+    const lines = wrap(ctx, b.text.toUpperCase(), width - padX * 2);
+    const height = padY * 2 + nameSize + 6 + lines.length * textSize * 1.12;
 
     let bx: number;
     let by: number;
@@ -125,51 +131,66 @@ function drawBubbles(ctx: SKRSContext2D, bubbles: FrameBubble[], box: { x: numbe
       anchor = { x: bx + width * (i === 0 ? 0.3 : 0.7), y: by + height + box.size * 0.06 };
     }
 
-    const thinking = b.bubbleStyle === 'thinking';
-    const anchorBelow = anchor.y > by + height / 2;
-    const baseX = Math.min(bx + width - 28, Math.max(bx + 28, anchor.x));
-    const baseY = anchorBelow ? by + height - 2 : by + 2;
-
-    // Tail first, so the bubble body covers the seam.
-    ctx.lineWidth = Math.max(4, box.size * 0.0045);
-    ctx.strokeStyle = '#000';
-    ctx.fillStyle = b.bubbleStyle === 'surprised' ? '#fff9c4' : '#fff';
-    if (thinking) {
-      [0.35, 0.62, 0.86].forEach((t, k) => {
-        ctx.beginPath();
-        ctx.arc(baseX + (anchor.x - baseX) * t, baseY + (anchor.y - baseY) * t, [13, 9, 6][k] * (box.size / 1000), 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      });
-    } else {
-      const half = Math.min(18, width / 8);
-      ctx.beginPath();
-      ctx.moveTo(baseX - half, baseY);
-      ctx.lineTo(anchor.x, anchor.y);
-      ctx.lineTo(baseX + half, baseY);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-
+    // The comic shapes shared with the reader and the printed book (common/comic-bubble.ts).
+    const tip = { x: anchor.x - bx, y: anchor.y - by };
+    const k = box.size / 520; // shapes are designed at reader size — scale shadow and outline with the frame
+    const outline = Math.max(4, 2.75 * 1.6 * k);
     ctx.save();
-    if (thinking) ctx.setLineDash([10, 8]);
-    roundRect(ctx, bx, by, width, height, thinking ? 34 : 18);
-    ctx.shadowColor = 'rgba(0,0,0,0.85)';
-    ctx.shadowOffsetX = 5;
-    ctx.shadowOffsetY = 5;
-    ctx.fill();
-    ctx.shadowColor = 'transparent';
-    ctx.stroke();
+    ctx.translate(bx, by);
+    if (thinking) {
+      const body = new Path2D(cloudPath(width, height));
+      const dots = thoughtTrail(width, height, tip).map(([cx, cy, rx, ry]) => [cx, cy, rx * k, ry * k] as const);
+      const shapes = (fill: string, stroke: boolean) => {
+        ctx.fillStyle = fill;
+        ctx.fill(body);
+        if (stroke) ctx.stroke(body);
+        dots.forEach(([cx, cy, rx, ry]) => {
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+          ctx.fill();
+          if (stroke) ctx.stroke();
+        });
+      };
+      ctx.save();
+      ctx.translate(4 * k, 5 * k);
+      shapes('#6b6b6b', false);
+      ctx.restore();
+      ctx.lineWidth = outline * 0.75;
+      ctx.strokeStyle = '#000';
+      ctx.lineJoin = 'round';
+      shapes('#fff', true);
+    } else {
+      const body = new Path2D(pillowPath(width, height));
+      const tail = new Path2D(tailPath(width, height, tip));
+      const fill = b.bubbleStyle === 'surprised' ? '#fff9c4' : '#fff';
+      // Shadow, then outlines, then fills on top — the tail joins the body in one outline.
+      ctx.save();
+      ctx.translate(3 * k, 4 * k);
+      ctx.fillStyle = 'rgba(0,0,0,0.9)';
+      ctx.fill(body);
+      ctx.fill(tail);
+      ctx.restore();
+      ctx.lineWidth = outline;
+      ctx.strokeStyle = '#000';
+      ctx.lineJoin = 'round';
+      ctx.stroke(body);
+      ctx.stroke(tail);
+      ctx.fillStyle = fill;
+      ctx.fill(body);
+      ctx.fill(tail);
+      ctx.lineWidth = Math.max(2, 1.3 * k);
+      ctx.lineCap = 'round';
+      ctx.stroke(new Path2D(shinePath(width, height)));
+    }
     ctx.restore();
 
     ctx.fillStyle = speakerColour(b.speakerName);
     ctx.font = `${nameSize}px Bangers`;
     ctx.textBaseline = 'top';
-    ctx.fillText(b.speakerName.toUpperCase(), bx + pad, by + pad);
+    ctx.fillText(b.speakerName.toUpperCase(), bx + padX, by + padY);
     ctx.fillStyle = '#111';
     ctx.font = `${textSize}px Bangers`;
-    lines.forEach((line, k) => ctx.fillText(line, bx + pad, by + pad + nameSize + 6 + k * textSize * 1.12));
+    lines.forEach((line, k2) => ctx.fillText(line, bx + padX, by + padY + nameSize + 6 + k2 * textSize * 1.12));
   });
 }
 

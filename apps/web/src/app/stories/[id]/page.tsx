@@ -8,6 +8,7 @@ import { createPortal } from "react-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { getAccessToken } from "@/lib/api";
 import WaitingGames from "@/components/games/WaitingGames";
+import ComicBubble from "@/components/shared/ComicBubble";
 import PreviewImg from "@/components/shared/PreviewImg";
 import { resolveMediaUrl } from "@/lib/media-url";
 import { usePublicPlatformSettings } from "@/lib/platform-settings";
@@ -206,28 +207,6 @@ function hasPreciseBubbleLayout(page: StoryPage | undefined): boolean {
   return !!page?.speechBubbles?.some((b) => b.anchorPoint != null);
 }
 
-function getPreciseTailPoints(
-  bubble: { anchorPoint?: { x: number; y: number }; bubbleRect?: { x: number; y: number; width: number; height: number } },
-): { start: { x: number; y: number }; end: { x: number; y: number } } | null {
-  if (!bubble.anchorPoint || !bubble.bubbleRect) return null;
-  const rect = bubble.bubbleRect;
-  const anchor = bubble.anchorPoint;
-  const center = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-  const dx = anchor.x - center.x;
-  const dy = anchor.y - center.y;
-  const start = { x: center.x, y: center.y };
-
-  if (Math.abs(dx) > Math.abs(dy)) {
-    start.x = dx > 0 ? rect.x + rect.width : rect.x;
-    start.y = Math.min(rect.y + rect.height - 3, Math.max(rect.y + 3, anchor.y));
-  } else {
-    start.y = dy > 0 ? rect.y + rect.height : rect.y;
-    start.x = Math.min(rect.x + rect.width - 4, Math.max(rect.x + 4, anchor.x));
-  }
-
-  return { start, end: anchor };
-}
-
 // Shared constants for hero avatar overlay positioning — used by both the avatar
 // img element and the bubble tail math so they always agree.
 const HERO_OVERLAY_HEIGHT_PCT = 72;  // avatar height as % of container
@@ -342,84 +321,21 @@ interface BubbleProps {
   tailUp?: boolean;
   tailOnRight?: boolean;
   hideTail?: boolean;
+  /** Point the tail at this spot (% of the picture layer) instead of below/above a corner. */
+  tipPct?: { x: number; y: number } | null;
   /** Stretch to the full width of the slot it's placed in. */
   fill?: boolean;
 }
 
-function SpeechBubble({ speakerName, text, bubbleStyle, tailUp = false, tailOnRight = false, hideTail = false, fill = false }: BubbleProps) {
-  const borderColor = bubbleStyle === "whisper" ? "#555" : "#000";
-  const fillColor   = bubbleStyle === "surprised" ? "#fff9c4" : bubbleStyle === "whisper" ? "#f0f0f0" : "#fff";
+const SPEAKER_PALETTE = ["#7c3aed", "#dc2626", "#16a34a", "#2563eb", "#d97706", "#0891b2", "#9333ea", "#e11d48"];
 
-  const boxStyle: React.CSSProperties = (() => {
-    switch (bubbleStyle) {
-      case "excited":
-        return { background: "#fff", border: "3px solid #000", borderRadius: 10, boxShadow: "4px 4px 0 rgba(0,0,0,0.9)" };
-      case "whisper":
-        return { background: "#f0f0f0", border: "2px dashed #555", borderRadius: 14, boxShadow: "none" };
-      case "thinking":
-        return { background: "#fff", border: "2.5px dotted #333", borderRadius: 20, boxShadow: "2px 2px 0 rgba(0,0,0,0.5)" };
-      case "surprised":
-        return { background: "#fff9c4", border: "3px solid #000", borderRadius: 4, boxShadow: "4px 4px 0 rgba(0,0,0,0.9)" };
-      default:
-        return { background: "#fff", border: "2.5px solid #000", borderRadius: 12, boxShadow: "3px 3px 0 rgba(0,0,0,0.85)" };
-    }
-  })();
-
-  const speakerPalette = ["#7c3aed","#dc2626","#16a34a","#2563eb","#d97706","#0891b2","#9333ea","#e11d48"];
-  const nameHash = (speakerName ?? '').split('').reduce((h, c) => (h * 31 + c.charCodeAt(0)) & 0xffff, 0);
-  const speakerColor = bubbleStyle === "surprised" ? "#b45309" : (speakerPalette[nameHash % speakerPalette.length] ?? "#7c3aed");
-
-  // Shared horizontal position for both outer+inner tail triangles
-  const tailLeft  = tailOnRight ? undefined : 14;
-  const tailRight = tailOnRight ? 14 : undefined;
-  const innerLeft  = tailOnRight ? undefined : 16;
-  const innerRight = tailOnRight ? 16 : undefined;
-
+/** The comic bubble (pillow + curved tail, or a thought cloud) with the speaker's name in their colour. */
+function SpeechBubble({ speakerName, text, bubbleStyle, tailUp = false, tailOnRight = false, hideTail = false, tipPct, fill = false }: BubbleProps) {
+  const nameHash = (speakerName ?? "").split("").reduce((h, c) => (h * 31 + c.charCodeAt(0)) & 0xffff, 0);
+  const nameColor = bubbleStyle === "surprised" ? "#b45309" : (SPEAKER_PALETTE[nameHash % SPEAKER_PALETTE.length] ?? "#7c3aed");
   return (
-    <div className="relative flex flex-col" style={{ display: fill ? "flex" : "inline-flex", flexDirection: "column", width: fill ? "100%" : undefined }}>
-      {/* Upward tail sits ABOVE the box — rendered before so it's visually behind */}
-      {!hideTail && tailUp && bubbleStyle !== "thinking" && (
-        <>
-          <div className="absolute w-0 h-0" style={{ top: -16, left: tailLeft, right: tailRight, borderLeft: "12px solid transparent", borderRight: "12px solid transparent", borderBottom: `18px solid ${borderColor}` }} />
-          <div className="absolute w-0 h-0" style={{ top: -12, left: innerLeft, right: innerRight, borderLeft: "10px solid transparent", borderRight: "10px solid transparent", borderBottom: `15px solid ${fillColor}` }} />
-        </>
-      )}
-      {!hideTail && tailUp && bubbleStyle === "thinking" && (
-        <div className="absolute flex gap-0.5" style={{ top: -16, left: tailLeft, right: tailRight }}>
-          {[4, 5, 7].map((size, idx) => (
-            <div key={idx} className="rounded-full bg-white border-[2px] border-black" style={{ width: size, height: size }} />
-          ))}
-        </div>
-      )}
-
-      <div style={{ padding: "6px 10px", ...boxStyle }}>
-        {speakerName && (
-          <p className="font-[family-name:var(--font-comic)] text-[10px] leading-none mb-1 truncate"
-            style={{ color: speakerColor, textTransform: bubbleStyle === "excited" ? "uppercase" : "none" }}>
-            {speakerName}
-          </p>
-        )}
-        <p className="font-[family-name:var(--font-comic)] text-black leading-tight break-words"
-          style={{ fontSize: bubbleStyle === "whisper" ? 10 : 12, fontStyle: bubbleStyle === "whisper" ? "italic" : "normal" }}>
-          {text}
-        </p>
-      </div>
-
-      {/* Downward tail */}
-      {!hideTail && !tailUp && bubbleStyle !== "thinking" && (
-        <>
-          <div className="absolute w-0 h-0" style={{ bottom: -16, left: tailLeft, right: tailRight, borderLeft: "12px solid transparent", borderRight: "12px solid transparent", borderTop: `18px solid ${borderColor}` }} />
-          <div className="absolute w-0 h-0" style={{ bottom: -12, left: innerLeft, right: innerRight, borderLeft: "10px solid transparent", borderRight: "10px solid transparent", borderTop: `15px solid ${fillColor}` }} />
-        </>
-      )}
-      {!hideTail && !tailUp && bubbleStyle === "thinking" && (
-        <div className="absolute flex gap-0.5" style={{ bottom: -16, left: tailLeft, right: tailRight }}>
-          {[7, 5, 4].map((size, idx) => (
-            <div key={idx} className="rounded-full bg-white border-[2px] border-black" style={{ width: size, height: size }} />
-          ))}
-        </div>
-      )}
-    </div>
+    <ComicBubble speakerName={speakerName} text={text} bubbleStyle={bubbleStyle} tailUp={tailUp} tailOnRight={tailOnRight}
+      hideTail={hideTail} tipPct={tipPct} fill={fill} nameColor={nameColor} />
   );
 }
 
@@ -448,32 +364,7 @@ type PlacedBubble = {
  */
 function DetectedBubbleLayer({ bubbles, imageAspect }: { bubbles: PlacedBubble[]; imageAspect: number }) {
   return (
-    <div className="pointer-events-none" style={{ ...containedImageBox(imageAspect), zIndex: 20 }}>
-      <svg className="absolute inset-0 w-full h-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none" style={{ zIndex: 1 }}>
-        {bubbles.map((b, i) => {
-          const r = b.bubbleRect;
-          const a = b.anchorPoint;
-          const below = a.y > r.y + r.height / 2;
-          const base = { x: Math.min(r.x + r.width - 5, Math.max(r.x + 5, a.x)), y: below ? r.y + r.height : r.y };
-          // The backend already stops the tail at the edge of the speaker's head, so draw it all the way.
-          const tip = a;
-          if (b.bubbleStyle === "thinking") {
-            return [0.3, 0.58, 0.85].map((t, k) => {
-              const rx = [1.7, 1.25, 0.85][k];
-              return (
-                <ellipse key={`${i}-${k}`} cx={base.x + (a.x - base.x) * t} cy={base.y + (a.y - base.y) * t}
-                  rx={rx} ry={rx * imageAspect} fill="#fff" stroke="#000" strokeWidth={2} vectorEffect="non-scaling-stroke" />
-              );
-            });
-          }
-          const half = Math.min(2.4, r.width / 6);
-          return (
-            <polygon key={i} points={`${base.x - half},${base.y} ${base.x + half},${base.y} ${tip.x},${tip.y}`}
-              fill={b.bubbleStyle === "surprised" ? "#fff9c4" : b.bubbleStyle === "whisper" ? "#f0f0f0" : "#fff"}
-              stroke="#000" strokeWidth={2.5} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-          );
-        })}
-      </svg>
+    <div className="pointer-events-none" data-bubble-layer style={{ ...containedImageBox(imageAspect), zIndex: 20 }}>
       {bubbles.map((b, i) => {
         const r = b.bubbleRect;
         const below = b.anchorPoint.y > r.y + r.height / 2;
@@ -484,7 +375,8 @@ function DetectedBubbleLayer({ bubbles, imageAspect }: { bubbles: PlacedBubble[]
             ...(below ? { bottom: `${100 - (r.y + r.height)}%` } : { top: `${r.y}%` }),
             zIndex: 2,
           }}>
-            <SpeechBubble speakerName={b.speakerName} text={b.text} bubbleStyle={b.bubbleStyle} hideTail fill />
+            {/* The tail is part of the bubble now, curving to the speaker (the backend already stops it at the head). */}
+            <SpeechBubble speakerName={b.speakerName} text={b.text} bubbleStyle={b.bubbleStyle} tipPct={b.anchorPoint} fill />
           </div>
         );
       })}
