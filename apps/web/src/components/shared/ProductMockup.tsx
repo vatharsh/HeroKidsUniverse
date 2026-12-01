@@ -236,9 +236,7 @@ function ShirtView({ fill, side, artUrl, artIsCutOut, artIsFinal, name, size, ga
               // Before the cut-out is ready, a light garment hides the plain backdrop by multiplying it away.
               style={!artIsCutOut && !dark ? { mixBlendMode: "multiply" } : undefined}
             />
-          ) : (
-            <div className={cn("flex-1 w-full flex items-center justify-center text-3xl", dark ? "text-white/40" : "text-black/25")}>🦸</div>
-          )}
+          ) : null}
           {name && !artIsFinal && (
             <p className={cn("mt-0.5 font-[family-name:var(--font-display)] font-black tracking-wide uppercase leading-none text-center truncate w-full text-[clamp(9px,13cqw,20px)]", dark ? "text-white" : "text-[#1F1147]")}>
               {name}

@@ -21,8 +21,8 @@ import {
 import { resolveMediaUrl } from "@/lib/media-url";
 import { cn } from "@/lib/utils";
 
-/** How long after the last change the design is rebuilt (typing a name shouldn't rebuild per letter). */
-const REBUILD_AFTER_MS = 700;
+/** While typing (name, title…) the design waits this long after the last key; picking a story or character builds at once. */
+const TYPING_PAUSE_MS = 700;
 
 export default function ProductClient() {
   const { slug } = useParams<{ slug: string }>();
@@ -63,8 +63,6 @@ function ProductPage({ slug, physicalEnabled, openCart, onTitle }: { slug: strin
   }
   return <Designer product={product} shop={shop} openCart={openCart} />;
 }
-
-interface Design { key: string; design: MerchandiseDesign }
 
 function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: ShopData; openCart: () => void }) {
   const router = useRouter();
@@ -119,18 +117,27 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
   const ready = !isCharacterKind || (cast.length ? !!castName : !!avatarPick);
   const nameMissing = NAME_REQUIRED.includes(kind) && !printName.trim();
   const artKey = JSON.stringify({ slug: product.slug, storyId, castName: cast.length ? castName : null, avatar: cast.length ? null : avatarPick, pageNumber, printName: showName ? printName.trim() : "", showName, titleText: titleText.trim(), subtitle: subtitle.trim() });
-  const [design, setDesign] = useState<Design | null>(null);
+  // Every design made on this visit, by its choices — going back to one shows it instantly.
+  const [built, setBuilt] = useState<Record<string, MerchandiseDesign>>({});
+  // The text the last build started with, to tell typing (wait) from picking (build now).
+  const lastText = useRef("");
   const [building, setBuilding] = useState(false);
   const [buildError, setBuildError] = useState("");
   // The choices the newest build is for — an older build that finishes late is ignored.
   const latestKey = useRef(artKey);
   useEffect(() => { latestKey.current = artKey; }, [artKey]);
-  const current = design?.key === artKey ? design.design : null;
+  const current = built[artKey] ?? null;
+  // Waiting for the design of the current choices (shows the loader instead of a rough stand-in).
+  const pending = ready && !nameMissing && !current;
 
   useEffect(() => {
-    if (!ready || nameMissing) return;
+    if (!ready || nameMissing || built[artKey]) return;
     const key = artKey;
+    const text = JSON.stringify([printName.trim(), titleText.trim(), subtitle.trim(), showName]);
+    // Text differs from what the last build started with → the parent is typing: wait for a pause.
+    const typing = text !== lastText.current;
     const timer = setTimeout(async () => {
+      lastText.current = text;
       setBuilding(true);
       setBuildError("");
       try {
@@ -148,18 +155,18 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
           subtitle: subtitle.trim() || undefined,
           selectedVariants: variants,
         });
-        const built = await generateMerchandisePreview(created.id);
-        if (latestKey.current === key) setDesign({ key, design: built });
+        const made = await generateMerchandisePreview(created.id);
+        setBuilt((m) => ({ ...m, [key]: made }));
       } catch (err) {
         if (latestKey.current === key) setBuildError(err instanceof Error ? err.message : "Couldn't make the design");
       } finally {
         if (latestKey.current === key) setBuilding(false);
       }
-    }, REBUILD_AFTER_MS);
+    }, typing ? TYPING_PAUSE_MS : 0);
     return () => clearTimeout(timer);
     // Variants (size, colour…) don't change the artwork, so they don't rebuild it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [artKey, ready, nameMissing]);
+  }, [artKey, ready, nameMissing, built]);
 
   // ── Price & cart ─────────────────────────────────────────────────────────
   const unitPrice = priceOf(product) + (product.attributes ?? []).reduce((sum, a) => sum + Number(a.values.find((v) => v.value === variants[a.slug])?.priceModifier ?? 0), 0);
@@ -203,7 +210,10 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
       {/* ── Preview (stays in view while choosing) ── */}
       <div className="lg:sticky lg:top-28">
         <div className="relative rounded-3xl bg-white border border-ink/5 shadow-sm overflow-hidden">
-          {!isGarment && pdfUrl ? (
+          {!isGarment && !pdfUrl ? (
+            // The real PDF is on its way — a blank page shape with the loader, not a rough stand-in.
+            <div className={cn("w-full bg-gradient-to-b from-gray-50 to-gray-100", pdfAspect)} />
+          ) : !isGarment && pdfUrl ? (
             <div className={cn("w-full bg-gray-100", pdfAspect)}>
               <iframe key={pdfUrl} src={`${pdfUrl}#toolbar=0&navpanes=0&view=Fit`} title={`${product.name} preview`} className="w-full h-full" />
             </div>
@@ -212,10 +222,10 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
               <ProductMockup
                 productSlug={product.slug}
                 selectedVariants={variants}
-                artUrl={isGarment ? (current?.previewUrl ?? castUrl ?? (avatarPick ? avatarOptions.find((a) => a.name === avatarPick.name)?.url ?? null : null)) : undefined}
-                artIsCutOut={isGarment && (!!current || !!cutouts[castName])}
-                artIsFinal={isGarment && !!current}
-                printName={isGarment && showName ? printName.trim() : undefined}
+                // Garments show only the finished design — the plain garment (with the loader) until it's ready.
+                artUrl={isGarment ? current?.previewUrl ?? null : undefined}
+                artIsCutOut={isGarment}
+                artIsFinal={isGarment}
                 avatarUrl={!isGarment ? (castUrl ?? cast[0]?.url ?? null) : undefined}
                 storyCoverUrl={kind === "poster" ? pictureUrl : pictures[0]?.url ?? null}
                 heroName={printName.trim() || undefined}
@@ -225,7 +235,7 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
               />
             </div>
           )}
-          {building && (
+          {(building || pending) && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-white/80 backdrop-blur-[2px] text-center px-6" role="status" aria-live="polite">
               <div className="relative w-14 h-14">
                 <span className="absolute inset-0 rounded-full border-4 border-brand/15" />

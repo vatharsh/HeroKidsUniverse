@@ -70,7 +70,9 @@ export async function buildEmblemArtwork(character: Buffer, opts: { name?: strin
 
   const cx = W / 2;
   const r = 720;
-  const cy = 1080; // disc centre; the space above is for the head breaking out
+  // Disc centre. The space above is for the head breaking out — enough for a tall figure (cape, raised
+  // arm, turban) so nothing is clipped; any spare room is trimmed off at the end.
+  const cy = 1240;
   const ribbonY = cy + r * 0.56;
   const badgeSize = 220;
   const H = cy + r + 60 + (badge ? badgeSize + 40 : 0);
@@ -85,7 +87,7 @@ export async function buildEmblemArtwork(character: Buffer, opts: { name?: strin
   // With a name, the legs tuck behind the ribbon so the figure ends cleanly there; without one, the feet
   // stand just inside the rim.
   const charBottom = lettered ? ribbonY + 70 : cy + r - 60;
-  const charTop = charBottom - fitH;
+  const charTop = Math.max(20, charBottom - fitH);
   const charLeft = Math.round(cx - fitW / 2);
   const charHref = `data:image/png;base64,${charImg.toString('base64')}`;
   // An avatar (older stories) is a square portrait, not a cut-out — it fills the disc instead.
