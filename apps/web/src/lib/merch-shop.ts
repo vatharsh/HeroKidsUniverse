@@ -31,7 +31,7 @@ export const PRINT_KIND: Record<string, PrintKind> = {
 /** Products where the parent picks one of the story's characters. */
 export const CHARACTER_KINDS: PrintKind[] = ["shirt", "certificate", "pencil", "school"];
 /** Products that print a name and can't do without one. */
-export const NAME_REQUIRED: PrintKind[] = ["certificate", "pencil", "school"];
+export const NAME_REQUIRED: PrintKind[] = ["certificate", "pencil"];
 
 export type ShopCategory = "Clothing" | "Prints" | "Stationery" | "Books";
 export const CATEGORY_OF: Record<PrintKind, ShopCategory> = {

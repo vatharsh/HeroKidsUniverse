@@ -198,8 +198,8 @@ export interface SchoolLabelFields { className?: string | null; section?: string
  * School (notebook) labels are bigger (2 × 5): the name, then Class / Section / Roll No. lines — filled in
  * when the parent typed them, otherwise blank lines to write on. Dashed lines are the cut lines.
  */
-export async function buildLabelsPdf(character: Buffer | null, opts: { name: string; kind: 'pencil' | 'school'; fields?: SchoolLabelFields }): Promise<Buffer> {
-  const { doc, done } = newDoc([A4.w, A4.h], `${opts.name} — ${opts.kind} labels`);
+export async function buildLabelsPdf(character: Buffer | null, opts: { name: string | null; kind: 'pencil' | 'school'; fields?: SchoolLabelFields }): Promise<Buffer> {
+  const { doc, done } = newDoc([A4.w, A4.h], `${opts.name ?? 'HeroKids'} — ${opts.kind} labels`);
   const school = opts.kind === 'school';
   const [cols, rows] = school ? [2, 5] : [3, 10];
   const margin = 28, gap = school ? 12 : 8;
@@ -217,7 +217,7 @@ export async function buildLabelsPdf(character: Buffer | null, opts: { name: str
       if (!school) {
         const artW = art ? h * 0.8 : 0;
         if (art) await fitImage(doc, art, x + 6, y + h * 0.1, artW, h * 0.8);
-        line(doc, opts.name.toUpperCase(), x + 10 + artW, y + h / 2 - h * 0.14, w - artW - 18, { font: 'Helvetica-Bold', size: h * 0.26, min: 7, color: INK, align: 'left' });
+        line(doc, (opts.name ?? '').toUpperCase(), x + 10 + artW, y + h / 2 - h * 0.14, w - artW - 18, { font: 'Helvetica-Bold', size: h * 0.26, min: 7, color: INK, align: 'left' });
         continue;
       }
 
@@ -226,15 +226,15 @@ export async function buildLabelsPdf(character: Buffer | null, opts: { name: str
       if (art) await fitImage(doc, art, x + 8, y + 8, artW, h - 16);
       if (badgeImg) doc.image(badgeImg as unknown as Buffer, x + w - 30, y + 7, { width: 22, height: 22 });
       const tx = x + 14 + artW;
-      const tw = x + w - 12 - tx;
-      line(doc, opts.name.toUpperCase(), tx, y + 12, tw - 28, { font: 'Helvetica-Bold', size: 17, min: 9, color: INK, align: 'left' });
+      const tw = x + w - 12 - tx - 30; // leave the badge corner free
       const f = opts.fields ?? {};
-      const rowsY = [y + h * 0.45, y + h * 0.66, y + h * 0.87];
-      // Row 1: Class ____  Section ____ ; Row 2: Roll No. ____ ; Row 3: Subject ____ (for each notebook)
-      field(doc, 'Class', f.className, tx, rowsY[0], tw * 0.55);
-      field(doc, 'Sec.', f.section, tx + tw * 0.6, rowsY[0], tw * 0.4);
-      field(doc, 'Roll No.', f.rollNo, tx, rowsY[1], tw);
-      field(doc, 'Subject', null, tx, rowsY[2], tw);
+      const rowsY = [y + h * 0.27, y + h * 0.48, y + h * 0.69, y + h * 0.88];
+      // Name ____ ; Class ____ Sec. ____ ; Roll No. ____ ; Subject ____ — typed values printed, else lines to write on.
+      field(doc, 'Name', opts.name, tx, rowsY[0], tw + 26);
+      field(doc, 'Class', f.className, tx, rowsY[1], (tw + 26) * 0.55);
+      field(doc, 'Sec.', f.section, tx + (tw + 26) * 0.6, rowsY[1], (tw + 26) * 0.4);
+      field(doc, 'Roll No.', f.rollNo, tx, rowsY[2], tw + 26);
+      field(doc, 'Subject', null, tx, rowsY[3], tw + 26);
     }
   }
   doc.end();

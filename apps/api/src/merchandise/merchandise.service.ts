@@ -161,7 +161,8 @@ export class MerchandiseService {
     if (kind === 'book' && !context.story?.pages?.some((p) => p.imageUrl)) throw new BadRequestException('This story has no pictures to print yet');
     const selectedVariants = cleanVariants(dto.selectedVariants);
     const printName = kind && dto.showName !== false ? (dto.printName?.trim() || null) : null;
-    if ((kind === 'certificate' || kind === 'pencil' || kind === 'school') && !printName) {
+    // School labels have a Name line that can be written in by hand; the others need a name to print.
+    if ((kind === 'certificate' || kind === 'pencil') && !printName) {
       throw new BadRequestException('Add the name to print');
     }
     const design = this.designsRepository.create({
@@ -620,7 +621,7 @@ export class MerchandiseService {
     } else if (kind === 'pencil' || kind === 'school') {
       preview = await characterPng();
       pdf = await buildLabelsPdf(preview, {
-        name: name ?? 'Hero',
+        name: kind === 'school' ? name : name ?? 'Hero',
         kind,
         fields: (design.data?.labelFields as SchoolLabelFields | null | undefined) ?? undefined,
       });

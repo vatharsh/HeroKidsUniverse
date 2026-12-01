@@ -81,7 +81,8 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
   const [castName, setCastName] = useState(() => cast[0]?.name ?? "");
   const [avatarPick, setAvatarPick] = useState<{ heroId?: string; characterId?: string; name: string } | null>(null);
   const [pageNumber, setPageNumber] = useState(0);
-  const [printName, setPrintName] = useState(() => (cast[0]?.name ?? story.hero?.name ?? "").slice(0, 16));
+  // School labels start with an empty Name line (the child's name, typed or handwritten — not the character's).
+  const [printName, setPrintName] = useState(() => (kind === "school" ? "" : (cast[0]?.name ?? story.hero?.name ?? "").slice(0, 16)));
   const [showName, setShowName] = useState(true);
   const [titleText, setTitleText] = useState("");
   const [subtitle, setSubtitle] = useState("");
@@ -105,7 +106,7 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
     setCastName(first?.name ?? "");
     setAvatarPick(null);
     setPageNumber(0);
-    if (first) setPrintName(first.name.slice(0, 16));
+    if (first && kind !== "school") setPrintName(first.name.slice(0, 16));
     setStoryPickerOpen(false);
   }
 
@@ -283,8 +284,8 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
         {isCharacterKind && (
           <Field label="Character">
             <div className="flex flex-wrap gap-3">
-              {(cast.length ? cast.map((c) => ({ key: c.name, name: c.name, url: (cutouts[c.name] ?? c.url) as string | null, pick: () => { setCastName(c.name); setPrintName(c.name.slice(0, 16)); }, on: castName === c.name }))
-                : avatarOptions.map((a) => ({ key: a.heroId ?? a.characterId ?? a.name, name: a.name, url: a.url, pick: () => { setAvatarPick({ heroId: a.heroId, characterId: a.characterId, name: a.name }); setPrintName(a.name.slice(0, 16)); }, on: avatarPick?.name === a.name }))
+              {(cast.length ? cast.map((c) => ({ key: c.name, name: c.name, url: (cutouts[c.name] ?? c.url) as string | null, pick: () => { setCastName(c.name); if (kind !== "school") setPrintName(c.name.slice(0, 16)); }, on: castName === c.name }))
+                : avatarOptions.map((a) => ({ key: a.heroId ?? a.characterId ?? a.name, name: a.name, url: a.url, pick: () => { setAvatarPick({ heroId: a.heroId, characterId: a.characterId, name: a.name }); if (kind !== "school") setPrintName(a.name.slice(0, 16)); }, on: avatarPick?.name === a.name }))
               ).map((c) => (
                 <button key={c.key} type="button" onClick={c.pick} className="group flex flex-col items-center gap-1.5 w-20">
                   <span className={cn("relative w-16 h-16 rounded-full overflow-hidden bg-gradient-to-b from-gray-50 to-gray-200 ring-2 transition", c.on ? "ring-brand ring-offset-2" : "ring-transparent group-hover:ring-ink/20")}>
@@ -314,7 +315,7 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
         {kind === "stickers" && <p className="text-sm text-ink-muted">Every character from this story goes on the sheet{cast.length ? ` — ${cast.map((c) => c.name).join(", ")}` : ""}.</p>}
         {kind === "book" && <p className="text-sm text-ink-muted">The whole story, printed: the cover and all {(story.pages ?? []).filter((p) => p.imageUrl).length} pages with their words.</p>}
 
-        {kind !== "stickers" && (
+        {kind !== "stickers" && kind !== "school" && (
           <Field label={kind === "poster" ? "Starring (name)" : kind === "book" ? "Name on the cover" : "Name"}
             right={isGarment ? (
               <label className="flex items-center gap-1.5 text-xs text-ink-muted cursor-pointer">
@@ -322,7 +323,7 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
               </label>
             ) : undefined}>
             {(!isGarment || showName) && (
-              <input value={printName} maxLength={kind === "school" ? 24 : 16} onChange={(e) => setPrintName(e.target.value)} placeholder="Siddhant"
+              <input value={printName} maxLength={16} onChange={(e) => setPrintName(e.target.value)} placeholder="Siddhant"
                 className="w-full rounded-2xl border border-ink/10 bg-white px-4 py-3 text-sm font-semibold text-ink focus:outline-none focus:border-brand" />
             )}
           </Field>
@@ -343,7 +344,9 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
           </Field>
         )}
         {kind === "school" && (
-          <Field label="Class, section & roll no. (optional)">
+          <Field label="What to print on the labels (optional)">
+            <input value={printName} maxLength={24} placeholder="Name" aria-label="Name" onChange={(e) => setPrintName(e.target.value)}
+              className="mb-2 w-full rounded-2xl border border-ink/10 bg-white px-4 py-3 text-sm text-ink focus:outline-none focus:border-brand" />
             <div className="grid grid-cols-3 gap-2">
               {([["className", "Class", 12], ["section", "Section", 6], ["rollNo", "Roll no.", 8]] as const).map(([key, label, max]) => (
                 <input key={key} value={labelFields[key]} maxLength={max} placeholder={label} aria-label={label}
@@ -351,7 +354,7 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
                   className="w-full rounded-2xl border border-ink/10 bg-white px-4 py-3 text-sm text-ink focus:outline-none focus:border-brand" />
               ))}
             </div>
-            <p className="text-xs text-ink-muted mt-1.5">Leave any blank to write it in by hand. Each label also has a Subject line.</p>
+            <p className="text-xs text-ink-muted mt-1.5">Each label has Name, Class, Section, Roll No. and Subject lines — leave any blank to write it in by hand.</p>
           </Field>
         )}
 
