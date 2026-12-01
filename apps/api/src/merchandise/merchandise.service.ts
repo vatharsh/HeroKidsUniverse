@@ -953,7 +953,7 @@ export function pickStoryPicture(story: Story | null, pageNumber?: number): Stor
 /** School label details, trimmed and kept short (they're printed on a small label). */
 function cleanLabelFields(input?: Record<string, unknown>): SchoolLabelFields {
   const pick = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) || null : null);
-  return { className: pick(input?.className, 12), section: pick(input?.section, 6), rollNo: pick(input?.rollNo, 8) };
+  return { className: pick(input?.className, 12), section: pick(input?.section, 7), rollNo: pick(input?.rollNo, 8) };
 }
 
 /** Keeps only short string keys and values (size, colour, placement…). */

@@ -21,9 +21,6 @@ import {
 import { resolveMediaUrl } from "@/lib/media-url";
 import { cn } from "@/lib/utils";
 
-/** While typing (name, title…) the design waits this long after the last key; picking a story or character builds at once. */
-const TYPING_PAUSE_MS = 700;
-
 export default function ProductClient() {
   const { slug } = useParams<{ slug: string }>();
   const [title, setTitle] = useState("Shop");
@@ -106,7 +103,7 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
     setCastName(first?.name ?? "");
     setAvatarPick(null);
     setPageNumber(0);
-    if (first && kind !== "school") setPrintName(first.name.slice(0, 16));
+    if (first && kind !== "school") { setPrintName(first.name.slice(0, 16)); applyDrafts({ printName: first.name.slice(0, 16) }); } else applyDrafts();
     setStoryPickerOpen(false);
   }
 
@@ -116,31 +113,35 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
     ...shop.characters.filter((c) => !story.universeId || c.universeId === story.universeId || !c.universeId).map((c) => ({ characterId: c.id, name: c.name, url: c.avatarUrl })),
   ], [shop.heroes, shop.characters, story.universeId]);
 
-  // ── The design (artwork + print file), rebuilt when an artwork choice changes ──
+  // ── The design (artwork + print file) ─────────────────────────────────────
+  // Picking a story, character or picture updates the preview at once. Typed text (name, class, title…)
+  // is a draft: the preview keeps the last applied text until "Update preview" — or Add to cart, which
+  // updates it first so the parent sees exactly what they buy.
+  const draft = { printName: printName.trim(), showName, titleText: titleText.trim(), subtitle: subtitle.trim(), labelFields: kind === "school" ? labelFields : null };
+  const [applied, setApplied] = useState(draft);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(applied);
+  const applyDrafts = (overrides: Partial<typeof draft> = {}) => setApplied({ ...draft, ...overrides });
+
   const ready = !isCharacterKind || (cast.length ? !!castName : !!avatarPick);
-  const nameMissing = NAME_REQUIRED.includes(kind) && !printName.trim();
-  const artKey = JSON.stringify({ slug: product.slug, storyId, castName: cast.length ? castName : null, avatar: cast.length ? null : avatarPick, pageNumber, printName: showName ? printName.trim() : "", showName, titleText: titleText.trim(), subtitle: subtitle.trim(), labelFields: kind === "school" ? labelFields : null });
+  const nameMissing = NAME_REQUIRED.includes(kind) && !applied.printName;
+  const artKey = JSON.stringify({ slug: product.slug, storyId, castName: cast.length ? castName : null, avatar: cast.length ? null : avatarPick, pageNumber, ...applied, printName: applied.showName ? applied.printName : "" });
   // Every design made on this visit, by its choices — going back to one shows it instantly.
   const [built, setBuilt] = useState<Record<string, MerchandiseDesign>>({});
-  // The text the last build started with, to tell typing (wait) from picking (build now).
-  const lastText = useRef("");
   const [building, setBuilding] = useState(false);
   const [buildError, setBuildError] = useState("");
+  // Add to cart pressed with an un-previewed change: update the preview first, then add once it's ready.
+  const [queuedAdd, setQueuedAdd] = useState<{ checkout: boolean } | null>(null);
   // The choices the newest build is for — an older build that finishes late is ignored.
   const latestKey = useRef(artKey);
   useEffect(() => { latestKey.current = artKey; }, [artKey]);
   const current = built[artKey] ?? null;
-  // Waiting for the design of the current choices (shows the loader instead of a rough stand-in).
+  // Waiting for the design of the applied choices (shows the loader instead of a rough stand-in).
   const pending = ready && !nameMissing && !current;
 
   useEffect(() => {
     if (!ready || nameMissing || built[artKey]) return;
     const key = artKey;
-    const text = JSON.stringify([printName.trim(), titleText.trim(), subtitle.trim(), showName, labelFields]);
-    // Text differs from what the last build started with → the parent is typing: wait for a pause.
-    const typing = text !== lastText.current;
-    const timer = setTimeout(async () => {
-      lastText.current = text;
+    (async () => {
       setBuilding(true);
       setBuildError("");
       try {
@@ -151,23 +152,25 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
           heroId: avatarPick?.heroId,
           characterId: avatarPick?.characterId,
           castName: isCharacterKind && cast.length ? castName : undefined,
-          printName: showName ? (printName.trim() || undefined) : undefined,
-          showName: isGarment ? showName : true,
+          printName: applied.showName ? (applied.printName || undefined) : undefined,
+          showName: isGarment ? applied.showName : true,
           pageNumber: kind === "poster" ? pageNumber : undefined,
-          titleText: titleText.trim() || undefined,
-          subtitle: subtitle.trim() || undefined,
-          labelFields: kind === "school" ? labelFields : undefined,
+          titleText: applied.titleText || undefined,
+          subtitle: applied.subtitle || undefined,
+          labelFields: applied.labelFields ?? undefined,
           selectedVariants: variants,
         });
         const made = await generateMerchandisePreview(created.id);
         setBuilt((m) => ({ ...m, [key]: made }));
       } catch (err) {
-        if (latestKey.current === key) setBuildError(err instanceof Error ? err.message : "Couldn't make the design");
+        if (latestKey.current === key) {
+          setBuildError(err instanceof Error ? err.message : "Couldn't make the design");
+          setQueuedAdd(null);
+        }
       } finally {
         if (latestKey.current === key) setBuilding(false);
       }
-    }, typing ? TYPING_PAUSE_MS : 0);
-    return () => clearTimeout(timer);
+    })();
     // Variants (size, colour…) don't change the artwork, so they don't rebuild it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [artKey, ready, nameMissing, built]);
@@ -180,11 +183,19 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
   function addToCart(thenCheckout: boolean) {
     setCartError("");
     if (missingVariant) { setCartError(`Choose a ${missingVariant.name.toLowerCase()}`); return; }
-    if (nameMissing) { setCartError("Add the name to print"); return; }
-    if (!current) { setCartError(building ? "One moment — your design is nearly ready" : buildError || "Your design isn't ready yet"); return; }
-    const who = isCharacterKind ? (cast.length ? castName : avatarPick?.name) : printName.trim();
+    if (NAME_REQUIRED.includes(kind) && !draft.printName) { setCartError("Add the name to print"); return; }
+    if (dirty || !current) {
+      if (dirty) applyDrafts();
+      setQueuedAdd({ checkout: thenCheckout });
+      return;
+    }
+    putInCart(current, thenCheckout);
+  }
+
+  function putInCart(design: MerchandiseDesign, thenCheckout: boolean) {
+    const who = isCharacterKind ? (cast.length ? castName : avatarPick?.name) : applied.printName;
     cart.add({
-      designId: current.id,
+      designId: design.id,
       productSlug: product.slug,
       productName: product.name,
       productType: product.productType,
@@ -193,14 +204,23 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
       selectedVariants: { ...variants },
       variantLabel: (product.attributes ?? []).map((a) => a.values.find((v) => v.value === variants[a.slug])?.label).filter(Boolean).join(" · "),
       title: [who, story.title].filter(Boolean).join(" · "),
-      previewUrl: current.previewUrl,
+      previewUrl: design.previewUrl,
       storyId,
       universeId: story.universeId,
-      heroId: current.heroId,
+      heroId: design.heroId,
     });
     if (thenCheckout) router.push("/dashboard/merchandise/checkout");
     else openCart();
   }
+
+  // The queued add goes through once the updated design is ready — after a moment, so the parent sees it.
+  useEffect(() => {
+    if (!queuedAdd || !current || dirty) return;
+    const { checkout } = queuedAdd;
+    const timer = setTimeout(() => { setQueuedAdd(null); putInCart(current, checkout); }, 900);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queuedAdd, current, dirty]);
 
   // ── Preview ──────────────────────────────────────────────────────────────
   // The clean cut-out once the server has it; the plain story picture until then.
@@ -239,14 +259,20 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
               />
             </div>
           )}
-          {(building || pending) && (
+          {dirty && !building && !queuedAdd && (
+            <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-3 bg-ink/85 px-4 py-2.5 text-white">
+              <span className="text-xs">You changed the text — the preview shows the earlier version.</span>
+              <button type="button" onClick={() => applyDrafts()} className="shrink-0 rounded-full bg-gold px-3 py-1.5 text-xs font-bold text-space hover:brightness-110">Update preview</button>
+            </div>
+          )}
+          {(building || pending || !!queuedAdd) && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-white/80 backdrop-blur-[2px] text-center px-6" role="status" aria-live="polite">
               <div className="relative w-14 h-14">
                 <span className="absolute inset-0 rounded-full border-4 border-brand/15" />
                 <span className="absolute inset-0 rounded-full border-4 border-transparent border-t-brand animate-spin" />
                 <Sparkles className="absolute inset-0 m-auto w-5 h-5 text-gold animate-pulse" />
               </div>
-              <p className="font-semibold text-ink">Making your design…</p>
+              <p className="font-semibold text-ink">{queuedAdd ? "Updating your design, then adding it to your cart…" : "Making your design…"}</p>
             </div>
           )}
         </div>
@@ -284,8 +310,8 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
         {isCharacterKind && (
           <Field label="Character">
             <div className="flex flex-wrap gap-3">
-              {(cast.length ? cast.map((c) => ({ key: c.name, name: c.name, url: (cutouts[c.name] ?? c.url) as string | null, pick: () => { setCastName(c.name); if (kind !== "school") setPrintName(c.name.slice(0, 16)); }, on: castName === c.name }))
-                : avatarOptions.map((a) => ({ key: a.heroId ?? a.characterId ?? a.name, name: a.name, url: a.url, pick: () => { setAvatarPick({ heroId: a.heroId, characterId: a.characterId, name: a.name }); if (kind !== "school") setPrintName(a.name.slice(0, 16)); }, on: avatarPick?.name === a.name }))
+              {(cast.length ? cast.map((c) => ({ key: c.name, name: c.name, url: (cutouts[c.name] ?? c.url) as string | null, pick: () => { setCastName(c.name); if (kind !== "school") { setPrintName(c.name.slice(0, 16)); applyDrafts({ printName: c.name.slice(0, 16) }); } else applyDrafts(); }, on: castName === c.name }))
+                : avatarOptions.map((a) => ({ key: a.heroId ?? a.characterId ?? a.name, name: a.name, url: a.url, pick: () => { setAvatarPick({ heroId: a.heroId, characterId: a.characterId, name: a.name }); if (kind !== "school") { setPrintName(a.name.slice(0, 16)); applyDrafts({ printName: a.name.slice(0, 16) }); } else applyDrafts(); }, on: avatarPick?.name === a.name }))
               ).map((c) => (
                 <button key={c.key} type="button" onClick={c.pick} className="group flex flex-col items-center gap-1.5 w-20">
                   <span className={cn("relative w-16 h-16 rounded-full overflow-hidden bg-gradient-to-b from-gray-50 to-gray-200 ring-2 transition", c.on ? "ring-brand ring-offset-2" : "ring-transparent group-hover:ring-ink/20")}>
@@ -303,7 +329,7 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
           <Field label="Picture">
             <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
               {pictures.map((p) => (
-                <button key={p.pageNumber} type="button" onClick={() => setPageNumber(p.pageNumber)}
+                <button key={p.pageNumber} type="button" onClick={() => { setPageNumber(p.pageNumber); applyDrafts(); }}
                   className={cn("shrink-0 w-20 rounded-xl overflow-hidden ring-2 transition", pageNumber === p.pageNumber ? "ring-brand" : "ring-transparent hover:ring-ink/20")}>
                   <div className="aspect-[3/4] bg-ink/5"><PreviewImg src={p.url} alt={p.label} className="w-full h-full object-cover" /></div>
                 </button>
@@ -348,7 +374,7 @@ function Designer({ product, shop, openCart }: { product: CatalogProduct; shop: 
             <input value={printName} maxLength={24} placeholder="Name" aria-label="Name" onChange={(e) => setPrintName(e.target.value)}
               className="mb-2 w-full rounded-2xl border border-ink/10 bg-white px-4 py-3 text-sm text-ink focus:outline-none focus:border-brand" />
             <div className="grid grid-cols-3 gap-2">
-              {([["className", "Class", 12], ["section", "Section", 6], ["rollNo", "Roll no.", 8]] as const).map(([key, label, max]) => (
+              {([["className", "Class", 12], ["section", "Section", 7], ["rollNo", "Roll no.", 8]] as const).map(([key, label, max]) => (
                 <input key={key} value={labelFields[key]} maxLength={max} placeholder={label} aria-label={label}
                   onChange={(e) => setLabelFields((f) => ({ ...f, [key]: e.target.value }))}
                   className="w-full rounded-2xl border border-ink/10 bg-white px-4 py-3 text-sm text-ink focus:outline-none focus:border-brand" />

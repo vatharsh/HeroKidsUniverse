@@ -231,8 +231,9 @@ export async function buildLabelsPdf(character: Buffer | null, opts: { name: str
       const rowsY = [y + h * 0.27, y + h * 0.48, y + h * 0.69, y + h * 0.88];
       // Name ____ ; Class ____ Sec. ____ ; Roll No. ____ ; Subject ____ — typed values printed, else lines to write on.
       field(doc, 'Name', opts.name, tx, rowsY[0], tw + 26);
-      field(doc, 'Class', f.className, tx, rowsY[1], (tw + 26) * 0.55);
-      field(doc, 'Sec.', f.section, tx + (tw + 26) * 0.6, rowsY[1], (tw + 26) * 0.4);
+      // Class is short ("3", "IV"); Section gets the longer line ("B", "Rose", "Blue House").
+      field(doc, 'Class', f.className, tx, rowsY[1], (tw + 26) * 0.4);
+      field(doc, 'Section', f.section, tx + (tw + 26) * 0.44, rowsY[1], (tw + 26) * 0.56);
       field(doc, 'Roll No.', f.rollNo, tx, rowsY[2], tw + 26);
       field(doc, 'Subject', null, tx, rowsY[3], tw + 26);
     }
