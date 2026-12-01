@@ -822,6 +822,15 @@ export default function MerchandiseCreatePage() {
     }
   }
 
+  /**
+   * Step 4. Products made from a story build their artwork straight away (a couple of seconds, no AI, no
+   * credits) so the preview is always the real design, never an approximation.
+   */
+  function openPreviewStep() {
+    setStep("preview");
+    if (printKind && !design && !previewLoading) void goToPreview();
+  }
+
   function addToCartAndReset() {
     if (!selectedProduct || !design) return;
     const variantLabel = buildVariantLabelFromDefs(liveDefs, selectedVariants);
@@ -1427,7 +1436,7 @@ export default function MerchandiseCreatePage() {
                             <label className="text-xs font-bold uppercase tracking-[0.16em] text-ink-muted block mb-1.5">Quantity</label>
                             <input type="number" min={currentMinQty} value={quantity} onChange={(e) => { setQuantity(Math.max(currentMinQty, Number(e.target.value) || currentMinQty)); setDesign(null); }} className="w-24 rounded-xl border border-ink/15 bg-cream px-4 py-2.5 text-sm text-ink focus:outline-none focus:border-brand" />
                           </div>
-                          <button type="button" disabled={nameMissing} onClick={() => setStep("preview")} className="inline-flex items-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark transition disabled:opacity-40">
+                          <button type="button" disabled={nameMissing} onClick={openPreviewStep} className="inline-flex items-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark transition disabled:opacity-40">
                             Continue to Preview <ArrowRight className="w-4 h-4" />
                           </button>
                         </div>
@@ -1487,7 +1496,7 @@ export default function MerchandiseCreatePage() {
                             <input type="number" min={1} value={quantity} onChange={(e) => { setQuantity(Math.max(1, Number(e.target.value) || 1)); setDesign(null); }} className="w-24 rounded-xl border border-ink/15 bg-cream px-4 py-2.5 text-sm text-ink focus:outline-none focus:border-brand" />
                           </div>
                           <div className="flex justify-end mt-2">
-                            <button type="button" disabled={!canContinueFromVariants} onClick={() => setStep("preview")} className="inline-flex items-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark transition disabled:opacity-40">
+                            <button type="button" disabled={!canContinueFromVariants} onClick={openPreviewStep} className="inline-flex items-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark transition disabled:opacity-40">
                               Continue to Preview <ArrowRight className="w-4 h-4" />
                             </button>
                           </div>
@@ -1608,7 +1617,7 @@ export default function MerchandiseCreatePage() {
                             </div>
 
                             <div className="flex justify-end">
-                              <button type="button" disabled={!canContinueFromVariants} onClick={() => setStep("preview")} className="inline-flex items-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark transition disabled:opacity-40">
+                              <button type="button" disabled={!canContinueFromVariants} onClick={openPreviewStep} className="inline-flex items-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark transition disabled:opacity-40">
                                 Continue to Preview <ArrowRight className="w-4 h-4" />
                               </button>
                             </div>
@@ -1648,7 +1657,7 @@ export default function MerchandiseCreatePage() {
                             <input type="number" min={1} value={quantity} onChange={(e) => { setQuantity(Math.max(1, Number(e.target.value) || 1)); setDesign(null); }} className="w-24 rounded-xl border border-ink/15 bg-cream px-4 py-2.5 text-sm text-ink focus:outline-none focus:border-brand" />
                           </div>
                           <div className="flex justify-end">
-                            <button type="button" disabled={!canContinueFromVariants} onClick={() => setStep("preview")} className="inline-flex items-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark transition disabled:opacity-40">
+                            <button type="button" disabled={!canContinueFromVariants} onClick={openPreviewStep} className="inline-flex items-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark transition disabled:opacity-40">
                               Continue to Preview <ArrowRight className="w-4 h-4" />
                             </button>
                           </div>

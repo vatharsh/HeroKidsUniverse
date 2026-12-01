@@ -37,6 +37,7 @@ import { StoreAvailabilityService } from './store-availability.service';
 import { isSandboxFor } from '../common/sandbox';
 import { UploadService } from '../upload/upload.service';
 import { CatalogProductType, Product } from './catalog/product.entity';
+import { buildEmblemArtwork, canLetter } from './merch-emblem';
 import { buildShirtPrintPdf, cutOutCharacter, nameColorFor } from './merch-print';
 import { asPrintJpeg, buildCertificatePdf, buildLabelsPdf, buildPosterPdf, buildStickerSheetPdf, buildStorybookPdf } from './merch-print-products';
 
@@ -542,8 +543,16 @@ export class MerchandiseService {
 
     const source = await this.uploads.readOwnImage(art.sourceUrl);
     // Character sheets sit on a plain studio background — cut it away. Avatars are portraits: keep them whole.
-    const artPng = art.kind === 'sheet' ? await cutOutCharacter(source) : source;
-    const pdf = await buildShirtPrintPdf(artPng, { name: printName, textColor: nameColorFor(SHIRT_HEX[variants.color ?? 'white']) });
+    const figure = art.kind === 'sheet' ? await cutOutCharacter(source) : source;
+    // The emblem design (character breaking out of a starry disc, name on a ribbon, badge) is both the
+    // preview and the print. A name the comic font can't letter (another script) falls back to plain text.
+    const lettered = !printName || canLetter(printName);
+    const artPng = await buildEmblemArtwork(figure, { name: lettered ? printName : null, portrait: art.kind === 'avatar' });
+    const pdf = await buildShirtPrintPdf(artPng, {
+      name: lettered ? null : printName,
+      textColor: nameColorFor(SHIRT_HEX[variants.color ?? 'white']),
+      badge: false,
+    });
     const [artUrl, printUrl] = await Promise.all([
       this.uploads.uploadMerchFile(design.id, artPng, 'art', 'png'),
       this.uploads.uploadMerchFile(design.id, pdf, 'print', 'pdf'),

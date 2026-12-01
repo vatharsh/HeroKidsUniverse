@@ -32,8 +32,9 @@ describe('T-shirt print files', () => {
     // Trimmed down to the character: 40 × 100 (outline included).
     expect([info.width, info.height]).toEqual([40, 100]);
     const alphaAt = (x: number, y: number) => data[(y * info.width + x) * 4 + 3];
-    expect(alphaAt(20, 50)).toBe(255); // cream middle stays solid
-    expect(alphaAt(0, 0)).toBe(255);   // outline stays
+    expect(alphaAt(20, 50)).toBe(255);      // cream middle stays solid
+    expect(alphaAt(1, 50)).toBeGreaterThan(200); // the outline stays…
+    expect(alphaAt(0, 50)).toBeGreaterThan(0);   // …with a soft (not jagged) outer edge
   });
 
   it('makes a one-page PDF with the name', async () => {

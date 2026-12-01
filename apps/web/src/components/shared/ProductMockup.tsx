@@ -238,8 +238,10 @@ function ShirtView({ fill, side, artUrl, artIsCutOut, name, size, garment = "tsh
           )}
         </svg>
         {/* Print area: the chest, about 46% of the shirt's width */}
-        <div className={cn("absolute left-[27%] right-[27%] flex flex-col items-center justify-start",
-            garment === "hoodie" && side === "front" ? "top-[26%] bottom-[32%]" : long ? "top-[22%] bottom-[14%]" : "top-[24%] bottom-[10%]")}
+        <div className={cn("absolute flex flex-col items-center justify-start",
+            // The finished artwork (emblem) prints wider than the plain figure.
+            artIsCutOut ? "left-[21%] right-[21%]" : "left-[27%] right-[27%]",
+            garment === "hoodie" && side === "front" ? "top-[24%] bottom-[32%]" : long ? "top-[21%] bottom-[13%]" : "top-[22%] bottom-[9%]")}
           style={{ containerType: "inline-size" }}>
           {showArt ? (
             <img
@@ -252,14 +254,26 @@ function ShirtView({ fill, side, artUrl, artIsCutOut, name, size, garment = "tsh
           ) : (
             <div className={cn("flex-1 w-full flex items-center justify-center text-3xl", dark ? "text-white/40" : "text-black/25")}>🦸</div>
           )}
-          {name && (
+          {name && !artIsCutOut && (
             <p className={cn("mt-0.5 font-[family-name:var(--font-display)] font-black tracking-wide uppercase leading-none text-center truncate w-full text-[clamp(9px,13cqw,20px)]", dark ? "text-white" : "text-[#1F1147]")}>
               {name}
             </p>
           )}
           {/* The small HeroKids Universe badge printed under it (as on the print file). */}
-          <img src="/logo.png" alt="" className="mt-1 w-[16%] aspect-square rounded-full object-cover shrink-0 ring-2 ring-white" />
+          {!artIsCutOut && <img src="/logo.png" alt="" className="mt-1 w-[16%] aspect-square rounded-full object-cover shrink-0 ring-2 ring-white" />}
         </div>
+        {/* Fabric shading over garment and print: light from the top left, soft shadow at the sides and hem. */}
+        <svg viewBox={garment === "hoodie" ? "0 -12 200 232" : "0 0 200 220"} className="pointer-events-none absolute inset-0 w-full h-full" aria-hidden style={{ mixBlendMode: "soft-light" }}>
+          <defs>
+            <linearGradient id={`shade-${garment}-${side}`} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#fff" stopOpacity="0.55" />
+              <stop offset="45%" stopColor="#fff" stopOpacity="0" />
+              <stop offset="100%" stopColor="#000" stopOpacity="0.45" />
+            </linearGradient>
+          </defs>
+          <path d={body} fill={`url(#shade-${garment}-${side})`} />
+          <path d={long ? "M70 80 C76 120 74 160 78 196 M130 80 C124 120 126 160 122 196" : "M74 70 C80 110 78 160 82 208 M126 70 C120 110 122 160 118 208"} stroke="#000" strokeOpacity="0.18" strokeWidth="3" fill="none" />
+        </svg>
         {size && side === "front" && (
           <span className="absolute top-1 right-1 bg-white/90 border border-gray-200 rounded-md px-1.5 py-0.5 text-[10px] font-bold text-gray-600">{size}</span>
         )}

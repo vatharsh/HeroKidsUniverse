@@ -76,6 +76,18 @@ export async function cutOutCharacter(image: Buffer): Promise<Buffer> {
     if (touches && isBackdrop(n)) data[i + 3] = 110;
   }
 
+  // Soft, clean edge: the outermost ring of the figure goes part see-through (no pale fringe), then the
+  // transparency is smoothed a little so the outline isn't jagged.
+  for (let n = 0; n < total; n++) {
+    if (removed[n]) continue;
+    const x = n % width;
+    const touches = (x > 0 && removed[n - 1]) || (x < width - 1 && removed[n + 1])
+      || (n >= width && removed[n - width]) || (n + width < total && removed[n + width]);
+    if (touches) data[n * 4 + 3] = Math.min(data[n * 4 + 3], 140);
+  }
+  const alpha = await sharp(data, { raw: { width, height, channels: 4 } }).extractChannel(3).blur(0.7).raw().toBuffer();
+  // Background stays fully clear (blurring it back in would bring the pale fringe back).
+  for (let n = 0; n < total; n++) data[n * 4 + 3] = removed[n] ? 0 : alpha[n];
   return sharp(data, { raw: { width, height, channels: 4 } }).png().trim({ threshold: 1 }).png().toBuffer();
 }
 
@@ -86,7 +98,7 @@ export const PRINT_AREA = { width: 720, height: 864 };
  * The printer's file: one page the size of the print area, the character as large as it fits, and the
  * name (optional) underneath. Transparent around the art, so the shirt colour shows through.
  */
-export async function buildShirtPrintPdf(art: Buffer, opts: { name?: string | null; textColor: string }): Promise<Buffer> {
+export async function buildShirtPrintPdf(art: Buffer, opts: { name?: string | null; textColor: string; badge?: boolean }): Promise<Buffer> {
   const sharp = loadSharp();
   const meta = await sharp(art).metadata();
   const artW = meta.width ?? 1;
@@ -99,7 +111,8 @@ export async function buildShirtPrintPdf(art: Buffer, opts: { name?: string | nu
   // new page, so the line gets its full height plus a little room below.
   const nameBlock = name ? gap + Math.ceil(nameSize * 1.25) + 16 : 0;
   // The small HeroKids Universe badge under it all (about 1.4 in across).
-  const badge = brandBadge();
+  // The emblem artwork already carries the badge; a plain cut-out gets it here.
+  const badge = opts.badge === false ? null : brandBadge();
   const badgeSize = 100;
   const badgeBlock = badge ? badgeSize + 14 : 0;
 
