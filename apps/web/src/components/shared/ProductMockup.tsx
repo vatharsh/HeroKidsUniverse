@@ -285,53 +285,43 @@ function TShirtMockup({ productSlug, avatarUrl, artUrl, artIsCutOut, artIsFinal,
 
 // ─── Pencil / Name Labels ─────────────────────────────────────────────────────
 
+/** A4 sheet of 30 pencil labels (3 × 10), as printed: the character and the name. */
 function PencilLabelsMockup({ avatarUrl, heroName, customTitle }: ProductMockupProps) {
-  const name = customTitle || heroName || "My Name";
-  const labels = Array.from({ length: 10 });
-
+  const name = (customTitle || heroName || "My name").toUpperCase();
   return (
-    <div className="w-full aspect-[3/4] bg-white rounded-xl shadow-xl overflow-hidden p-4 border border-gray-200 flex flex-col gap-2.5">
-      <p className="text-[9px] text-gray-300 font-mono text-right">10 labels per sheet</p>
-
-      {labels.map((_, i) => (
-        <div
-          key={i}
-          className="flex items-center gap-2 bg-gradient-to-r from-violet-50 to-brand-50 border border-violet-200/60 rounded-lg px-2 py-1 flex-shrink-0"
-        >
-          {avatarUrl ? (
-            <img src={resolveMediaUrl(avatarUrl)} alt={name} className="w-5 h-5 rounded-full object-cover border border-white shadow-sm flex-shrink-0" />
-          ) : (
-            <span className="text-sm flex-shrink-0">🦸</span>
-          )}
-          <p className="font-[family-name:var(--font-display)] text-violet-800 text-[11px] font-black truncate flex-1">{name}</p>
-          <div className="w-4 h-4 rounded-full bg-brand/20 flex-shrink-0" />
-        </div>
-      ))}
+    <div className="w-full aspect-[210/297] bg-white rounded-xl shadow-xl overflow-hidden p-[4%] border border-gray-200">
+      <div className="grid grid-cols-3 grid-rows-10 gap-[1.5%] h-full">
+        {Array.from({ length: 30 }).map((_, i) => (
+          <div key={i} className={cn("flex items-center gap-[6%] rounded-md border border-dashed border-gray-300 px-[4%] overflow-hidden", (Math.floor(i / 3) + i % 3) % 2 ? "bg-violet-50" : "bg-amber-50")}>
+            {avatarUrl && <img src={resolveMediaUrl(avatarUrl)} alt="" className="h-[85%] w-auto object-contain shrink-0" />}
+            <p className="text-[7px] font-black text-[#1E1B4B] truncate">{name}</p>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
 
-// ─── School Labels ────────────────────────────────────────────────────────────
-
-function SchoolLabelsMockup({ avatarUrl, heroName, customTitle, customSubtitle }: ProductMockupProps) {
-  const name   = heroName || customTitle || "Student Name";
-  const detail = customSubtitle || "Class 3B · Roll No. 12";
-  const labels = Array.from({ length: 12 });
-
+/** A4 sheet of 10 school (notebook) labels (2 × 5), as printed: character, badge, and the write-in rows. */
+function SchoolLabelsMockup({ avatarUrl }: ProductMockupProps) {
+  const Row = ({ label, className }: { label: string; className?: string }) => (
+    <div className={cn("flex items-end gap-[3px] min-w-0", className)}>
+      <span className="text-[5px] leading-none text-gray-500 shrink-0">{label}</span>
+      <span className="flex-1 border-b border-gray-400/70 h-0" />
+    </div>
+  );
   return (
-    <div className="w-full aspect-[3/4] bg-white rounded-xl shadow-xl overflow-hidden p-3 border border-gray-200">
-      <p className="text-[9px] text-gray-300 font-mono text-right mb-2">12 labels per sheet</p>
-      <div className="grid grid-cols-2 gap-2">
-        {labels.map((_, i) => (
-          <div key={i} className="flex items-center gap-1.5 bg-sky-50 border border-sky-200/60 rounded-lg px-2 py-1.5">
-            {avatarUrl ? (
-              <img src={resolveMediaUrl(avatarUrl)} alt={name} className="w-6 h-6 rounded-full object-cover border border-white shadow-sm flex-shrink-0" />
-            ) : (
-              <span className="text-sm flex-shrink-0">📚</span>
-            )}
-            <div className="min-w-0">
-              <p className="text-sky-900 font-black text-[9px] truncate leading-tight">{name}</p>
-              <p className="text-sky-500 text-[8px] truncate leading-tight">{detail}</p>
+    <div className="w-full aspect-[210/297] bg-white rounded-xl shadow-xl overflow-hidden p-[4%] border border-gray-200">
+      <div className="grid grid-cols-2 grid-rows-5 gap-[2.5%] h-full">
+        {Array.from({ length: 10 }).map((_, i) => (
+          <div key={i} className={cn("relative flex gap-[5%] rounded-lg border border-dashed border-gray-300 p-[4%] overflow-hidden", (Math.floor(i / 2) + i % 2) % 2 ? "bg-violet-50" : "bg-amber-50")}>
+            {avatarUrl && <img src={resolveMediaUrl(avatarUrl)} alt="" className="h-full w-[26%] object-contain shrink-0" />}
+            <img src="/logo.png" alt="" className="absolute top-[6%] right-[4%] w-[11%] aspect-square rounded-full object-cover" />
+            <div className="flex-1 min-w-0 flex flex-col justify-around pr-[14%] py-[4%]">
+              <Row label="Name" />
+              <div className="flex gap-[6%]"><Row label="Class" className="w-[42%]" /><Row label="Roll No." className="flex-1" /></div>
+              <Row label="Section" />
+              <Row label="Subject" />
             </div>
           </div>
         ))}
