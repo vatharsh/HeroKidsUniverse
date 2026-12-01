@@ -24,6 +24,12 @@ export class MerchandiseController {
     return this.merchandiseService.findTemplates(productId);
   }
 
+  /** Clean cut-outs of a story's characters: { "Siddhant": url, … } */
+  @Get('stories/:storyId/cutouts')
+  storyCutouts(@CurrentUser() currentUser: CurrentUserPayload, @Param('storyId') storyId: string) {
+    return this.merchandiseService.storyCutouts(currentUser.id, storyId);
+  }
+
   @Post('designs')
   createDesign(@CurrentUser() currentUser: CurrentUserPayload, @Body() body: CreateDesignDto) {
     return this.merchandiseService.createDesign(currentUser.id, body);

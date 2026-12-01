@@ -5,6 +5,7 @@ import {
   NotFoundException,
   } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { createHash } from 'crypto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 
@@ -211,6 +212,35 @@ export class MerchandiseService {
 
     return this.serializeDesign(await this.designsRepository.save(design), context);
   }
+
+  /**
+   * Clean cut-outs of a story's characters (plain backdrop removed), for shop thumbnails and previews
+   * before a design is made. Each is made once and stored — the same story picture always gives the same
+   * file.
+   */
+  async storyCutouts(userId: string, storyId: string): Promise<Record<string, string>> {
+    await this.ensureMerchandiseEnabled();
+    const story = await this.storiesRepository.findOne({ where: { id: storyId, userId }, select: { id: true, storyVisualState: true } });
+    if (!story) throw new NotFoundException('Story not found');
+    const sheets = Object.entries(story.storyVisualState?.castSheets ?? {});
+    const out: Record<string, string> = {};
+    await Promise.all(sheets.map(async ([name, url]) => {
+      const key = createHash('sha1').update(url).digest('hex').slice(0, 32);
+      const cached = this.cutoutUrls.get(key) ?? (await this.uploads.findMerchCutout(key));
+      if (cached) { this.cutoutUrls.set(key, cached); out[name] = cached; return; }
+      try {
+        const made = await this.uploads.saveMerchCutout(key, await cutOutCharacter(await this.uploads.readOwnImage(url)));
+        this.cutoutUrls.set(key, made);
+        out[name] = made;
+      } catch {
+        out[name] = url; // the plain picture is better than nothing
+      }
+    }));
+    return out;
+  }
+
+  /** Cut-out URLs already known (saves a storage lookup on every shop visit). */
+  private readonly cutoutUrls = new Map<string, string>();
 
   async generatePreview(userId: string, designId: string) {
     await this.ensureMerchandiseEnabled();
@@ -559,7 +589,8 @@ export class MerchandiseService {
     ]);
 
     design.previewUrl = artUrl;
-    design.data = { ...(design.data ?? {}), printFileUrl: printUrl, previewGeneratedAt: new Date().toISOString() };
+    // `colorBound`: only a plain-text name was coloured for this fabric — the emblem suits every colour.
+    design.data = { ...(design.data ?? {}), printFileUrl: printUrl, colorBound: !lettered && !!printName, previewGeneratedAt: new Date().toISOString() };
     return this.designsRepository.save(design);
   }
 

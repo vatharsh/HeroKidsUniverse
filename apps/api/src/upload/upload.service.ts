@@ -172,6 +172,28 @@ export class UploadService implements OnApplicationBootstrap {
   }
 
   /**
+   * A cached character cut-out (same story picture → same file). Returns its URL if it was already made,
+   * else null. `key` is a hash of the source picture.
+   */
+  async findMerchCutout(key: string): Promise<string | null> {
+    if (this.useR2) {
+      const url = this.getPublicUrl(`merch/cutouts/${key}.png`);
+      return (await this.objectExists(url)) ? url : null;
+    }
+    try { await readFile(join(MERCH_UPLOAD_DIR, `cutout-${key}.png`)); return this.localUploadUrl(`merch/cutout-${key}.png`); } catch { return null; }
+  }
+
+  async saveMerchCutout(key: string, png: Buffer): Promise<string> {
+    if (this.useR2) {
+      await this.putR2Object(`merch/cutouts/${key}.png`, png, 'image/png');
+      return this.getPublicUrl(`merch/cutouts/${key}.png`);
+    }
+    await mkdir(MERCH_UPLOAD_DIR, { recursive: true });
+    await writeFile(join(MERCH_UPLOAD_DIR, `cutout-${key}.png`), png);
+    return this.localUploadUrl(`merch/cutout-${key}.png`);
+  }
+
+  /**
    * The bytes of a picture we stored ourselves — read from disk for local uploads, fetched from R2
    * otherwise. Only our own files: merchandise never prints a picture from anywhere else.
    */

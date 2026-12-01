@@ -441,6 +441,9 @@ body {
   60%  { opacity: 1; transform: translateY(-4px) scale(1.1); }
   100% { opacity: 1; transform: translateY(0) scale(1); }
 }
+/* Shop cart drawer sliding in from the right */
+@keyframes slideIn { from { transform: translateX(100%); } to { transform: translateX(0); } }
+
 @keyframes hpBar { from { width: 25%; } to { width: 37.5%; } }
 /* Dashboard banner: the banner stays solid; a soft gold glow breathes behind it. */
 @keyframes hpBannerGlow {

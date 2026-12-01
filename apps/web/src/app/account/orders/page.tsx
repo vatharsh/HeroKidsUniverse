@@ -79,7 +79,7 @@ export default function AccountOrdersPage() {
           <p className="text-ink-muted text-sm">Your purchases and orders in one place.</p>
         </div>
         {storeEnabled && (
-          <Link href="/dashboard/merchandise/create"
+          <Link href="/dashboard/merchandise"
             className="flex items-center gap-2 bg-brand text-white text-sm font-bold px-5 py-2.5 rounded-full hover:bg-brand-dark transition">
             <Package className="w-4 h-4" /> New Order
           </Link>
@@ -103,7 +103,7 @@ export default function AccountOrdersPage() {
           <p className="font-[family-name:var(--font-display)] text-ink text-2xl mb-2">No orders yet</p>
           <p className="text-ink-muted text-sm mb-5">{storeEnabled ? "Create your first merchandise piece from a universe, story, or hero." : "Your credit purchases will appear here."}</p>
           {storeEnabled && (
-            <Link href="/dashboard/merchandise/create"
+            <Link href="/dashboard/merchandise"
               className="inline-flex items-center gap-2 bg-brand text-white text-sm font-bold px-6 py-3 rounded-full hover:bg-brand-dark transition">
               Start Creating
             </Link>

@@ -174,7 +174,8 @@ export class OrderV2Service {
         }
         if (PRINT_KIND[product.slug] === 'shirt') {
           // The name colour on a garment print was chosen for the garment colour.
-          const designColor = (design?.data?.selectedVariants as Record<string, string> | undefined)?.color;
+          // Only when the name was printed as plain text coloured for that fabric; the emblem suits any colour.
+          const designColor = design?.data?.colorBound ? (design.data.selectedVariants as Record<string, string> | undefined)?.color : undefined;
           if (designColor && selectedAttributes.color && designColor !== selectedAttributes.color) {
             throw new BadRequestException('The colour changed after the preview — preview it again');
           }

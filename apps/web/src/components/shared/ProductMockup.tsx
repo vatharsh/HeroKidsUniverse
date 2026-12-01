@@ -16,6 +16,10 @@ export interface ProductMockupProps {
   /** T-shirt: the picture printed on the chest, and whether its backdrop is already cut away. */
   artUrl?: string | null;
   artIsCutOut?: boolean;
+  /** The finished artwork (emblem with name and badge built in) — shown as is, a little larger. */
+  artIsFinal?: boolean;
+  /** Small card use (shop grid): no captions or labels. */
+  bare?: boolean;
   /** T-shirt: the name printed under the picture. */
   printName?: string;
   className?: string;
@@ -71,9 +75,9 @@ function PosterMockup({ avatarUrl, storyCoverUrl, heroName, storyTitle, customTi
       {/* Frame border */}
       <div className="absolute inset-2 border-2 border-white/30 rounded-xl pointer-events-none" />
 
-      {/* Avatar */}
+      {/* Avatar (only when there is one — a story picture poster doesn't need it) */}
       <div className="relative z-10 mt-4">
-        <AvatarCircle url={avatarUrl} size={88} className="border-4 border-white/60 shadow-xl" />
+        {avatarUrl && <AvatarCircle url={avatarUrl} size={88} className="border-4 border-white/60 shadow-xl" />}
       </div>
 
       {/* Bottom text */}
@@ -198,8 +202,8 @@ function isDarkHex(hex: string) {
   return (0.299 * r + 0.587 * g + 0.114 * b) / 255 <= 0.6;
 }
 
-function ShirtView({ fill, side, artUrl, artIsCutOut, name, size, garment = "tshirt" }: {
-  fill: string; side: "front" | "back"; artUrl?: string | null; artIsCutOut?: boolean; name?: string; size?: string; garment?: Garment;
+function ShirtView({ fill, side, artUrl, artIsCutOut, artIsFinal, name, size, garment = "tshirt", bare }: {
+  fill: string; side: "front" | "back"; artUrl?: string | null; artIsCutOut?: boolean; artIsFinal?: boolean; name?: string; size?: string; garment?: Garment; bare?: boolean;
 }) {
   const dark = isDarkHex(fill);
   const showArt = !!artUrl;
@@ -240,7 +244,7 @@ function ShirtView({ fill, side, artUrl, artIsCutOut, name, size, garment = "tsh
         {/* Print area: the chest, about 46% of the shirt's width */}
         <div className={cn("absolute flex flex-col items-center justify-start",
             // The finished artwork (emblem) prints wider than the plain figure.
-            artIsCutOut ? "left-[21%] right-[21%]" : "left-[27%] right-[27%]",
+            artIsFinal ? "left-[21%] right-[21%]" : "left-[27%] right-[27%]",
             garment === "hoodie" && side === "front" ? "top-[24%] bottom-[32%]" : long ? "top-[21%] bottom-[13%]" : "top-[22%] bottom-[9%]")}
           style={{ containerType: "inline-size" }}>
           {showArt ? (
@@ -254,13 +258,13 @@ function ShirtView({ fill, side, artUrl, artIsCutOut, name, size, garment = "tsh
           ) : (
             <div className={cn("flex-1 w-full flex items-center justify-center text-3xl", dark ? "text-white/40" : "text-black/25")}>🦸</div>
           )}
-          {name && !artIsCutOut && (
+          {name && !artIsFinal && (
             <p className={cn("mt-0.5 font-[family-name:var(--font-display)] font-black tracking-wide uppercase leading-none text-center truncate w-full text-[clamp(9px,13cqw,20px)]", dark ? "text-white" : "text-[#1F1147]")}>
               {name}
             </p>
           )}
           {/* The small HeroKids Universe badge printed under it (as on the print file). */}
-          {!artIsCutOut && <img src="/logo.png" alt="" className="mt-1 w-[16%] aspect-square rounded-full object-cover shrink-0 ring-2 ring-white" />}
+          {!artIsFinal && <img src="/logo.png" alt="" className="mt-1 w-[16%] aspect-square rounded-full object-cover shrink-0 ring-2 ring-white" />}
         </div>
         {/* Fabric shading over garment and print: light from the top left, soft shadow at the sides and hem. */}
         <svg viewBox={garment === "hoodie" ? "0 -12 200 232" : "0 0 200 220"} className="pointer-events-none absolute inset-0 w-full h-full" aria-hidden style={{ mixBlendMode: "soft-light" }}>
@@ -278,30 +282,30 @@ function ShirtView({ fill, side, artUrl, artIsCutOut, name, size, garment = "tsh
           <span className="absolute top-1 right-1 bg-white/90 border border-gray-200 rounded-md px-1.5 py-0.5 text-[10px] font-bold text-gray-600">{size}</span>
         )}
       </div>
-      <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400 mt-1">{side}</p>
+      {!bare && <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400 mt-1">{side}</p>}
     </div>
   );
 }
 
-function TShirtMockup({ productSlug, avatarUrl, artUrl, artIsCutOut, printName, selectedVariants }: ProductMockupProps) {
+function TShirtMockup({ productSlug, avatarUrl, artUrl, artIsCutOut, artIsFinal, printName, selectedVariants, bare }: ProductMockupProps) {
   const garment: Garment = productSlug === "hero_hoodie" ? "hoodie" : productSlug === "hero_sweatshirt" ? "sweatshirt" : "tshirt";
   const colorKey  = selectedVariants?.color ?? "white";
   const fill      = T_SHIRT_COLOR_MAP[colorKey] ?? "#FFFFFF";
   const placement = selectedVariants?.placement ?? "front_center";
   const size      = selectedVariants?.size;
   const art       = artUrl || avatarUrl;
-  const printed   = { artUrl: art, artIsCutOut, name: printName, garment };
+  const printed   = { artUrl: art, artIsCutOut: artIsCutOut || artIsFinal, artIsFinal, name: printName, garment, bare };
 
   return (
-    <div className="w-full rounded-xl bg-gradient-to-b from-gray-50 to-gray-100 p-4">
+    <div className={cn("w-full rounded-xl", !bare && "bg-gradient-to-b from-gray-50 to-gray-100 p-4")}>
       <div className={cn("grid gap-3 items-end", placement === "front_back" ? "grid-cols-2" : "grid-cols-1")}>
         {placement !== "back_center" && <ShirtView fill={fill} side="front" size={size} {...printed} />}
         {placement === "back_center" && <ShirtView fill={fill} side="back" size={size} {...printed} />}
         {placement === "front_back" && <ShirtView fill={fill} side="back" {...printed} />}
       </div>
-      <p className="text-gray-500 text-[11px] mt-2 text-center capitalize">
+      {!bare && <p className="text-gray-500 text-[11px] mt-2 text-center capitalize">
         {colorKey.replace("_", " ")} {garment === "tshirt" ? "T-shirt" : garment} · {placement === "front_back" ? "printed front and back" : placement === "back_center" ? "printed on the back" : "printed on the front"}
-      </p>
+      </p>}
     </div>
   );
 }

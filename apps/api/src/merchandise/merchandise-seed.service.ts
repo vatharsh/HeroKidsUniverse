@@ -50,7 +50,7 @@ export class MerchandiseSeedService implements OnModuleInit {
     const categoryBySlug = new Map(categories.map((row) => [row.slug, row]));
     const rows = [
       ['books', 'printed_storybook', 'Printed Storybook', CatalogProductType.Physical, 799, 'story_pdf', 'A professionally printed personalized storybook featuring your child as the hero.'],
-      ['apparel', 'hero_apparel', 'HeroKids Universe Apparel', CatalogProductType.Physical, 599, 'hero_avatar', "Personalized HeroKids clothing featuring your child's hero avatar and universe branding."],
+      ['apparel', 'hero_apparel', 'Hero T-shirt', CatalogProductType.Physical, 599, 'hero_avatar', "A soft cotton T-shirt with a character from your child's story — and their name."],
       ['apparel', 'hero_sweatshirt', 'Hero Sweatshirt', CatalogProductType.Physical, 1299, 'hero_avatar', "A cosy crew-neck sweatshirt with a character from your child's story — and their name."],
       ['apparel', 'hero_hoodie', 'Hero Hoodie', CatalogProductType.Physical, 1499, 'hero_avatar', "A warm hoodie with a character from your child's story — and their name."],
       ['prints', 'hero_poster_pdf', 'Hero Poster PDF', CatalogProductType.Digital, 199, 'hero_avatar', null],

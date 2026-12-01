@@ -1238,7 +1238,7 @@ export default function StoryReaderPage() {
           </button>
           {flags.ENABLE_MERCHANDISE === true && (
             <a
-              href={`/dashboard/merchandise/create?source=story&storyId=${story.id}`}
+              href={`/dashboard/merchandise?storyId=${story.id}`}
               className="flex items-center gap-1.5 text-xs font-semibold bg-brand/90 hover:bg-brand text-white px-3 py-1.5 rounded-full transition-all"
               title="Create merchandise from this story"
             >

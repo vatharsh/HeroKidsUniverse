@@ -85,7 +85,7 @@ export default function MyOrdersPage() {
             <p className="text-white/50 text-sm mt-2">Your purchases and orders in one place.</p>
           </div>
           {storeEnabled && (
-            <Link href="/dashboard/merchandise/create" className="inline-flex items-center gap-2 rounded-full bg-brand px-5 py-3 text-sm font-semibold text-white hover:bg-brand-dark transition self-start md:self-auto">
+            <Link href="/dashboard/merchandise" className="inline-flex items-center gap-2 rounded-full bg-brand px-5 py-3 text-sm font-semibold text-white hover:bg-brand-dark transition self-start md:self-auto">
               <Package className="w-4 h-4" />
               Create New
             </Link>
@@ -116,7 +116,7 @@ export default function MyOrdersPage() {
             <h2 className="font-[family-name:var(--font-display)] text-ink text-2xl mb-2">No orders yet</h2>
             <p className="text-ink-muted text-sm mb-6">{storeEnabled ? "Create your first merchandise piece from a universe, story, or hero." : "Your credit purchases will appear here."}</p>
             {storeEnabled && (
-              <Link href="/dashboard/merchandise/create" className="inline-flex items-center gap-2 rounded-full bg-brand px-5 py-3 text-sm font-semibold text-white hover:bg-brand-dark transition">
+              <Link href="/dashboard/merchandise" className="inline-flex items-center gap-2 rounded-full bg-brand px-5 py-3 text-sm font-semibold text-white hover:bg-brand-dark transition">
                 Start Creating
               </Link>
             )}
