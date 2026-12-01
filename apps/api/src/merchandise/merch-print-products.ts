@@ -1,6 +1,7 @@
 import PDFDocument from 'pdfkit';
 
 import { brandBadge } from './brand-badge';
+import { bangers, canLetter, type Glyph } from './merch-emblem';
 
 /**
  * Print-ready PDFs for the store's other products, made from a story's own pictures:
@@ -253,44 +254,190 @@ function field(doc: PDFKit.PDFDocument, label: string, value: string | null | un
 
 // ── Printed storybook ────────────────────────────────────────────────────────
 
+/** A speech bubble as the story reader shows it (positions in % of the page picture). */
+export interface BookBubble {
+  text: string;
+  speakerName?: string;
+  bubbleStyle?: string;
+  preferredPosition?: string;
+  maxWidthPercent?: number;
+  anchorPoint?: { x: number; y: number };
+  bubbleRect?: { x: number; y: number; width: number; height: number };
+}
+
 /**
- * The printed book: square 8 × 8 in pages — a cover (picture + title + "Starring"), then each story page
- * with its picture on top and its text below, page numbers at the foot.
+ * The printed book, 8 × 10 in: a cover, then each story page with its whole (square) picture — speech
+ * bubbles drawn on it exactly where the story reader shows them — and the page's words below.
  */
-export async function buildStorybookPdf(opts: { title: string; heroName?: string | null; cover: Buffer | null; pages: Array<{ picture: Buffer | null; text: string }> }): Promise<Buffer> {
-  const S = 576;
-  const { doc, done } = newDoc([S, S], `${opts.title} — printed storybook`);
+export async function buildStorybookPdf(opts: { title: string; heroName?: string | null; cover: Buffer | null; pages: Array<{ picture: Buffer | null; text: string; bubbles?: BookBubble[] }> }): Promise<Buffer> {
+  const W = 576, H = 720;
+  const { doc, done } = newDoc([W, H], `${opts.title} — printed storybook`);
+
   // Cover
-  doc.rect(0, 0, S, S).fill(INK);
+  doc.rect(0, 0, W, H).fill(INK);
+  const coverH = H * 0.76;
   if (opts.cover) {
     const img = await asPrintJpeg(opts.cover, 2000);
-    doc.save().rect(0, 0, S, S * 0.74).clip();
-    await coverFill(doc, img, 0, 0, S, S * 0.74);
+    doc.save().rect(0, 0, W, coverH).clip();
+    await coverFill(doc, img, 0, 0, W, coverH);
     doc.restore();
   }
-  doc.rect(0, S * 0.74, S, 4).fill(GOLD);
-  line(doc, opts.title, 30, S * 0.78, S - 140, { font: 'Helvetica-Bold', size: 30, min: 14, color: '#FFFFFF' });
-  if (opts.heroName) line(doc, `Starring ${opts.heroName}`, 30, S * 0.86, S - 140, { font: 'Helvetica', size: 16, color: '#FDE68A' });
+  doc.rect(0, coverH, W, 4).fill(GOLD);
+  line(doc, opts.title, 30, coverH + 30, W - 140, { font: 'Helvetica-Bold', size: 30, min: 14, color: '#FFFFFF' });
+  if (opts.heroName) line(doc, `Starring ${opts.heroName}`, 30, coverH + 78, W - 140, { font: 'Helvetica', size: 16, color: '#FDE68A' });
   const badge = brandBadge();
-  if (badge) doc.image(badge, S - 30 - 64, S * 0.74 + (S * 0.26 - 64) / 2, { width: 64, height: 64 });
-  else line(doc, 'HEROKIDS UNIVERSE', 30, S * 0.93, S - 60, { font: 'Helvetica-Bold', size: 10, color: '#A78BFA' });
+  if (badge) doc.image(badge, W - 30 - 72, coverH + (H - coverH - 72) / 2, { width: 72, height: 72 });
 
   for (const [i, p] of opts.pages.entries()) {
-    doc.addPage({ size: [S, S], margin: 0 });
-    doc.rect(0, 0, S, S).fill('#FFFDF7');
-    const picH = S * 0.64;
+    doc.addPage({ size: [W, H], margin: 0 });
+    doc.rect(0, 0, W, H).fill('#FFFDF7');
+    // The whole picture (square), so the bubbles' positions match the reader exactly.
+    const pic = { x: 24, y: 24, w: W - 48, h: W - 48 };
     if (p.picture) {
       const img = await asPrintJpeg(p.picture, 1800);
-      doc.save().roundedRect(24, 24, S - 48, picH - 24, 14).clip();
-      await coverFill(doc, img, 24, 24, S - 48, picH - 24);
+      doc.save().roundedRect(pic.x, pic.y, pic.w, pic.h, 14).clip();
+      await coverFill(doc, img, pic.x, pic.y, pic.w, pic.h);
+      for (const [n, b] of (p.bubbles ?? []).entries()) drawBubble(doc, withRect(b, n), pic);
       doc.restore();
     }
-    doc.font('Times-Roman').fontSize(15).fillColor(INK)
-      .text(p.text.trim(), 40, picH + 18, { width: S - 80, height: S - picH - 60, align: 'left', lineGap: 3, ellipsis: true });
-    line(doc, String(i + 1), 0, S - 30, S, { font: 'Helvetica', size: 10, color: '#9CA3AF' });
+    const textTop = pic.y + pic.h + 16;
+    doc.font('Times-Roman').fontSize(14).fillColor(INK)
+      .text(p.text.trim(), 40, textTop, { width: W - 80, height: H - textTop - 34, align: 'left', lineGap: 2.5, ellipsis: true });
+    line(doc, String(i + 1), 0, H - 26, W, { font: 'Helvetica', size: 10, color: '#9CA3AF' });
   }
   doc.end();
   return done;
+}
+
+/**
+ * Comic lettering (Bangers — the reader's bubble font) drawn as shapes from the font's outlines: pdfkit
+ * can't embed this web font file, and shapes need no font support at all. Returns null when the font is
+ * missing or the text has letters it doesn't have (another script) — the caller then uses plain text.
+ */
+function comicLines(text: string, size: number, width: number): Array<{ glyphs: Glyph[]; advances: number[]; width: number }> | null {
+  const f = bangers();
+  if (!f || !canLetter(text)) return null;
+  const scale = size / f.unitsPerEm;
+  const measure = (t: string) => f.layout(t).positions.reduce((sum, pos) => sum + pos.xAdvance, 0) * scale;
+  const lines: string[] = [];
+  let cur = '';
+  for (const word of text.trim().split(/\s+/)) {
+    const next = cur ? `${cur} ${word}` : word;
+    if (cur && measure(next) > width) { lines.push(cur); cur = word; } else cur = next;
+  }
+  if (cur) lines.push(cur);
+  return lines.map((l) => {
+    const run = f.layout(l);
+    const advances = run.positions.map((pos) => pos.xAdvance * scale);
+    return { glyphs: run.glyphs, advances, width: advances.reduce((a, b) => a + b, 0) };
+  });
+}
+
+function drawComicLines(doc: PDFKit.PDFDocument, lines: NonNullable<ReturnType<typeof comicLines>>, x: number, y: number, size: number, color: string) {
+  const f = bangers()!;
+  const scale = size / f.unitsPerEm;
+  lines.forEach((l, i) => {
+    const baseline = y + size * 0.88 + i * size * 1.08;
+    let gx = x;
+    l.glyphs.forEach((g, k) => {
+      const d = g.path.toSVG();
+      if (d) doc.save().translate(gx, baseline).scale(scale, -scale).path(d).fill(color).restore();
+      gx += l.advances[k];
+    });
+  });
+}
+
+/** A bubble with only an aim point gets a box the way the reader places it (above/below the face). */
+function withRect(b: BookBubble, index: number): BookBubble {
+  if (b.bubbleRect) return b;
+  const w = Math.min(46, Math.max(30, b.maxWidthPercent ?? 40));
+  const pos = b.preferredPosition ?? (index % 2 === 0 ? 'top-right' : 'top-left');
+  const x = pos.endsWith('right') ? Math.max(4, 95 - w) : 5;
+  if (!b.anchorPoint) return { ...b, bubbleRect: { x, y: pos.startsWith('bottom') ? 74 : 6, width: w, height: 14 } };
+  const y = pos.startsWith('bottom') ? Math.min(80, b.anchorPoint.y + 10) : Math.max(4, b.anchorPoint.y - 18 - 10);
+  return { ...b, bubbleRect: { x, y, width: w, height: 18 } };
+}
+
+const SPEAKER_COLORS = ['#7c3aed', '#dc2626', '#16a34a', '#2563eb', '#d97706', '#0891b2', '#9333ea', '#e11d48'];
+
+/** One speech bubble on the page picture, in the reader's comic style: box, shadow, tail to the speaker. */
+function drawBubble(doc: PDFKit.PDFDocument, b: BookBubble, pic: { x: number; y: number; w: number; h: number }) {
+  const r = b.bubbleRect!;
+  const style = b.bubbleStyle ?? 'normal';
+  const fill = style === 'surprised' ? '#FFF9C4' : style === 'whisper' ? '#F0F0F0' : '#FFFFFF';
+  const radius = style === 'surprised' ? 4 : style === 'thinking' ? 16 : 10;
+  const pad = { x: 8, y: 6 };
+  const nameSize = 8.5;
+  const textSize = style === 'whisper' ? 11.5 : 13;
+
+  let w = Math.min(Math.max(70, (r.width / 100) * pic.w), pic.w - 8);
+  let x = pic.x + (r.x / 100) * pic.w;
+  let y = pic.y + (r.y / 100) * pic.h;
+  // Comic lettering where the font has the letters; plain bold text otherwise.
+  let lettering = comicLines(b.text, textSize, w - pad.x * 2);
+  // Snug: no wider than the words need (and the name), so the bubble covers less of the picture.
+  if (lettering) {
+    const nameW = b.speakerName ? (comicLines(b.speakerName, nameSize, 1e6)?.[0]?.width ?? 0) : 0;
+    const need = Math.max(...lettering.map((l) => l.width), nameW) + pad.x * 2 + 2;
+    if (need < w) { w = Math.max(70, need); lettering = comicLines(b.text, textSize, w - pad.x * 2); }
+  }
+  const textH = lettering
+    ? lettering.length * textSize * 1.08
+    : doc.font('Helvetica-Bold').fontSize(textSize - 1).heightOfString(b.text, { width: w - pad.x * 2, lineGap: 0.5 });
+  const nameH = b.speakerName ? nameSize + 3 : 0;
+  const h = pad.y * 2 + nameH + textH;
+  // Keep the whole bubble on the picture.
+  x = Math.min(Math.max(x, pic.x + 4), pic.x + pic.w - w - 4);
+  y = Math.min(Math.max(y, pic.y + 4), pic.y + pic.h - h - 4);
+
+  // Tail: from the bubble's edge to the speaker (as the reader's precise tail does).
+  if (b.anchorPoint) {
+    const ax = pic.x + (b.anchorPoint.x / 100) * pic.w;
+    const ay = pic.y + (b.anchorPoint.y / 100) * pic.h;
+    const cx = x + w / 2, cy = y + h / 2;
+    const dx = ax - cx, dy = ay - cy;
+    let sx: number, sy: number;
+    if (Math.abs(dx) > Math.abs(dy)) {
+      sx = dx > 0 ? x + w - 6 : x + 6;
+      sy = Math.min(y + h - 8, Math.max(y + 8, ay));
+    } else {
+      sy = dy > 0 ? y + h - 6 : y + 6;
+      sx = Math.min(x + w - 12, Math.max(x + 12, ax));
+    }
+    const len = Math.hypot(ax - sx, ay - sy) || 1;
+    // Stop short of the face so the tail points at it rather than covering it.
+    const ex = sx + (ax - sx) * Math.max(0.35, 1 - 10 / len);
+    const ey = sy + (ay - sy) * Math.max(0.35, 1 - 10 / len);
+    const nx = (-(ey - sy) / len) * 7, ny = ((ex - sx) / len) * 7;
+    if (style === 'thinking') {
+      [0.45, 0.7, 0.9].forEach((t, k) => {
+        doc.circle(sx + (ex - sx) * t, sy + (ey - sy) * t, 4 - k).fillAndStroke(fill, '#000');
+      });
+    } else {
+      doc.lineWidth(1.6).polygon([sx + nx, sy + ny], [sx - nx, sy - ny], [ex, ey]).fillAndStroke(fill, '#000');
+    }
+  }
+
+  // Box with a comic drop shadow.
+  if (style !== 'whisper') doc.roundedRect(x + 2.5, y + 2.5, w, h, radius).fillOpacity(0.85).fill('#000').fillOpacity(1);
+  doc.lineWidth(style === 'excited' || style === 'surprised' ? 2.2 : 1.6);
+  if (style === 'whisper') doc.dash(3, { space: 2 });
+  if (style === 'thinking') doc.dash(1.5, { space: 2 });
+  doc.roundedRect(x, y, w, h, radius).fillAndStroke(fill, style === 'whisper' ? '#555' : '#000');
+  doc.undash();
+
+  let ty = y + pad.y;
+  if (b.speakerName) {
+    const hash = [...b.speakerName].reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) & 0xffff, 0);
+    const color = style === 'surprised' ? '#B45309' : SPEAKER_COLORS[hash % SPEAKER_COLORS.length];
+    const name = style === 'excited' ? b.speakerName.toUpperCase() : b.speakerName;
+    const nameLines = comicLines(name, nameSize, w - pad.x * 2);
+    if (nameLines) drawComicLines(doc, nameLines.slice(0, 1), x + pad.x, ty, nameSize, color);
+    else doc.font('Helvetica-Bold').fontSize(nameSize - 0.5).fillColor(color).text(name, x + pad.x, ty, { width: w - pad.x * 2, lineBreak: false, height: nameSize + 2, ellipsis: true });
+    ty += nameH;
+  }
+  if (lettering) drawComicLines(doc, lettering, x + pad.x, ty, textSize, '#000');
+  else doc.font('Helvetica-Bold').fontSize(textSize - 1).fillColor('#000').text(b.text, x + pad.x, ty, { width: w - pad.x * 2, lineGap: 0.5 });
 }
 
 /** Fills the box with the picture, cropping what doesn't fit (like CSS object-fit: cover). Clip first. */

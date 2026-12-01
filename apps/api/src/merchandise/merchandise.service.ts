@@ -40,7 +40,7 @@ import { UploadService } from '../upload/upload.service';
 import { CatalogProductType, Product } from './catalog/product.entity';
 import { buildEmblemArtwork, canLetter } from './merch-emblem';
 import { buildShirtPrintPdf, cutOutCharacter, nameColorFor } from './merch-print';
-import { asPrintJpeg, buildCertificatePdf, buildLabelsPdf, buildPosterPdf, buildStickerSheetPdf, buildStorybookPdf, type SchoolLabelFields } from './merch-print-products';
+import { asPrintJpeg, buildCertificatePdf, buildLabelsPdf, buildPosterPdf, buildStickerSheetPdf, buildStorybookPdf, type BookBubble, type SchoolLabelFields } from './merch-print-products';
 
 /** The T-shirt product: printed with a character from one of the hero's stories. */
 export const SHIRT_SLUG = 'hero_apparel';
@@ -650,7 +650,12 @@ export class MerchandiseService {
         title: title ?? story.title ?? 'My HeroKids adventure',
         heroName: name ?? context.hero?.name ?? null,
         cover,
-        pages: await Promise.all(pages.map(async (p) => ({ picture: await read(p.imageUrl), text: p.finalNarrationText?.trim() || p.text || '' }))),
+        pages: await Promise.all(pages.map(async (p) => ({
+          picture: await read(p.imageUrl),
+          text: p.finalNarrationText?.trim() || p.text || '',
+          // The same speech bubbles the story reader draws on the picture.
+          bubbles: (p.speechBubbles ?? []).filter((b) => b.text?.trim()) as BookBubble[],
+        }))),
       });
       preview = cover ? await asPrintJpeg(cover, 1200) : Buffer.alloc(0);
     }

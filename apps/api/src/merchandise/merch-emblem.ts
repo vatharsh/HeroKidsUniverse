@@ -18,11 +18,12 @@ function sharp(): Sharp {
   return require('sharp') as Sharp;
 }
 
-interface Glyph { advanceWidth: number; path: { toSVG(): string } }
-interface Font { unitsPerEm: number; layout(text: string): { glyphs: Glyph[]; positions: Array<{ xAdvance: number }> }; hasGlyphForCodePoint(cp: number): boolean }
+export interface Glyph { advanceWidth: number; path: { toSVG(): string } }
+export interface Font { unitsPerEm: number; layout(text: string): { glyphs: Glyph[]; positions: Array<{ xAdvance: number }> }; hasGlyphForCodePoint(cp: number): boolean }
 
 let font: Font | null | undefined;
-function bangers(): Font | null {
+/** The Bangers comic font (outlines), or null if it can't be loaded. */
+export function bangers(): Font | null {
   if (font !== undefined) return font;
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
