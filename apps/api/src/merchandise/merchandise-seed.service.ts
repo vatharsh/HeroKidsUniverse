@@ -113,10 +113,10 @@ export class MerchandiseSeedService implements OnModuleInit {
       for (const [index, [value, label, hex]] of colors.entries()) {
         await this.upsertAttributeValue(colorAttr.id, value, label, index, 0, { hex });
       }
+      // One print side only — printing both sides roughly doubles the cost.
       const placements = [
         ['front_center', 'Front Center'],
         ['back_center', 'Back Center'],
-        ['front_back', 'Front + Back'],
       ] as const;
       for (const [index, [value, label]] of placements.entries()) {
         await this.upsertAttributeValue(placementAttr.id, value, label, index, 0, null);

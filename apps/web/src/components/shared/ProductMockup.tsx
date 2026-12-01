@@ -186,15 +186,21 @@ function StickerSheetMockup({ avatarUrl, heroName }: ProductMockupProps) {
   );
 }
 
-// ─── T-Shirt ──────────────────────────────────────────────────────────────────
+// ─── Garments (T-shirt, sweatshirt, hoodie) ─────────────────────────────────
 
 type Garment = "tshirt" | "sweatshirt" | "hoodie";
+type Side = "front" | "back";
 
-const SHIRT_FRONT = "M62 18 L30 8 L4 52 L32 64 L28 214 L172 214 L168 64 L196 52 L170 8 L138 18 C132 34 118 44 100 44 C82 44 68 34 62 18Z";
-const SHIRT_BACK  = "M62 18 L30 8 L4 52 L32 64 L28 214 L172 214 L168 64 L196 52 L170 8 L138 18 C130 24 116 27 100 27 C84 27 70 24 62 18Z";
-// Long sleeves down to the hem, rounded crew neck.
-const SWEAT_FRONT = "M64 20 L34 12 C22 16 16 26 12 40 L2 168 L22 172 L34 74 L32 206 L168 206 L166 74 L178 172 L198 168 L188 40 C184 26 178 16 166 12 L136 20 C130 32 116 38 100 38 C84 38 70 32 64 20Z";
-const SWEAT_BACK  = "M64 20 L34 12 C22 16 16 26 12 40 L2 168 L22 172 L34 74 L32 206 L168 206 L166 74 L178 172 L198 168 L188 40 C184 26 178 16 166 12 L136 20 C128 26 116 28 100 28 C84 28 72 26 64 20Z";
+/**
+ * Photographed blank garments (white, ghost-mannequin; public/mockups/*.webp) — tinted to the chosen
+ * colour in the browser, so every colour keeps the real folds and shading.
+ * `print` is where the chest (or back) print sits, in % of the photo.
+ */
+const GARMENT_PHOTO: Record<Garment, { ratio: number; print: Record<Side, { top: number; bottom: number; left: number; right: number }> }> = {
+  tshirt:     { ratio: 793 / 900, print: { front: { top: 21, bottom: 24, left: 30, right: 30 }, back: { top: 17, bottom: 24, left: 29, right: 29 } } },
+  sweatshirt: { ratio: 774 / 900, print: { front: { top: 19, bottom: 26, left: 29, right: 29 }, back: { top: 16, bottom: 24, left: 28, right: 28 } } },
+  hoodie:     { ratio: 654 / 900, print: { front: { top: 28, bottom: 37, left: 30, right: 30 }, back: { top: 29, bottom: 22, left: 27, right: 27 } } },
+};
 
 function isDarkHex(hex: string) {
   const h = hex.replace("#", "");
@@ -203,56 +209,31 @@ function isDarkHex(hex: string) {
 }
 
 function ShirtView({ fill, side, artUrl, artIsCutOut, artIsFinal, name, size, garment = "tshirt", bare }: {
-  fill: string; side: "front" | "back"; artUrl?: string | null; artIsCutOut?: boolean; artIsFinal?: boolean; name?: string; size?: string; garment?: Garment; bare?: boolean;
+  fill: string; side: Side; artUrl?: string | null; artIsCutOut?: boolean; artIsFinal?: boolean; name?: string; size?: string; garment?: Garment; bare?: boolean;
 }) {
   const dark = isDarkHex(fill);
-  const showArt = !!artUrl;
-  const long = garment !== "tshirt";
-  const body = long ? (side === "front" ? SWEAT_FRONT : SWEAT_BACK) : side === "front" ? SHIRT_FRONT : SHIRT_BACK;
+  const photo = `/mockups/${garment}-${side}.webp`;
+  const spec = GARMENT_PHOTO[garment];
+  const area = spec.print[side];
+  const masked: React.CSSProperties = {
+    WebkitMaskImage: `url(${photo})`, maskImage: `url(${photo})`,
+    WebkitMaskSize: "100% 100%", maskSize: "100% 100%", WebkitMaskRepeat: "no-repeat", maskRepeat: "no-repeat",
+  };
   return (
     <div className="flex w-full flex-col items-center">
-      <div className={cn("relative w-full max-w-[260px] mx-auto", garment === "hoodie" ? "aspect-[200/232]" : "aspect-[200/220]")}>
-        <svg viewBox={garment === "hoodie" ? "0 -12 200 232" : "0 0 200 220"} className="absolute inset-0 w-full h-full drop-shadow-lg" aria-hidden>
-          {/* Hood behind the neck (hoodie) */}
-          {garment === "hoodie" && (
-            <path d={side === "front" ? "M62 22 C58 4 80 -4 100 -4 C120 -4 142 4 138 22 C130 34 116 40 100 40 C84 40 70 34 62 22Z" : "M60 26 C54 0 80 -8 100 -8 C120 -8 146 0 140 26 C128 36 114 40 100 40 C86 40 72 36 60 26Z"}
-              fill={fill} stroke="#00000026" strokeWidth="1.5" />
-          )}
-          <path d={body} fill={fill} stroke="#00000022" strokeWidth="1.5" />
-          {!long && (side === "front"
-            ? <path d="M62 18 C68 34 82 44 100 44 C118 44 132 34 138 18" fill="none" stroke="#00000018" strokeWidth="2" />
-            : <path d="M62 18 C70 24 84 27 100 27 C116 27 130 24 138 18" fill="none" stroke="#00000018" strokeWidth="2" />)}
-          {!long && <path d="M32 64 L4 52 L30 8 L62 18" fill="#0000000a" />}
-          {!long && <path d="M168 64 L196 52 L170 8 L138 18" fill="#0000000a" />}
-          {long && (
-            <>
-              {/* Ribbed neck, cuffs and waistband */}
-              {garment === "sweatshirt" && <path d={side === "front" ? "M64 20 C70 32 84 38 100 38 C116 38 130 32 136 20" : "M64 20 C72 26 84 28 100 28 C116 28 128 26 136 20"} fill="none" stroke="#00000030" strokeWidth="4" />}
-              <path d="M2 162 L22 166 M178 166 L198 162" stroke="#00000030" strokeWidth="6" />
-              <path d="M32 198 L168 198" stroke="#00000026" strokeWidth="8" />
-              <path d="M34 74 L32 206 M166 74 L168 206" stroke="#00000012" strokeWidth="1" />
-            </>
-          )}
-          {/* Hoodie: drawstrings and the kangaroo pocket (front) */}
-          {garment === "hoodie" && side === "front" && (
-            <>
-              <path d="M88 40 L86 66 M112 40 L114 66" stroke={dark ? "#ffffff88" : "#00000040"} strokeWidth="2" strokeLinecap="round" />
-              <path d="M58 150 L142 150 L154 190 L46 190 Z" fill="#00000010" stroke="#00000022" strokeWidth="1.2" />
-            </>
-          )}
-        </svg>
-        {/* Print area: the chest, about 46% of the shirt's width */}
-        <div className={cn("absolute flex flex-col items-center justify-start",
-            // The finished artwork (emblem) prints wider than the plain figure.
-            artIsFinal ? "left-[21%] right-[21%]" : "left-[27%] right-[27%]",
-            garment === "hoodie" && side === "front" ? "top-[24%] bottom-[32%]" : long ? "top-[21%] bottom-[13%]" : "top-[22%] bottom-[9%]")}
-          style={{ containerType: "inline-size" }}>
-          {showArt ? (
+      <div className="relative w-full max-w-[300px] mx-auto" style={{ aspectRatio: String(spec.ratio) }}>
+        {/* The white garment photo, then the colour laid over it (multiply keeps the folds). */}
+        <img src={photo} alt="" className="absolute inset-0 w-full h-full drop-shadow-xl" draggable={false} />
+        {fill.toUpperCase() !== "#FFFFFF" && <div className="absolute inset-0" style={{ ...masked, background: fill, mixBlendMode: "multiply" }} />}
+
+        {/* The print */}
+        <div className="absolute flex flex-col items-center justify-start" style={{ top: `${area.top}%`, bottom: `${area.bottom}%`, left: `${area.left}%`, right: `${area.right}%`, containerType: "inline-size" }}>
+          {artUrl ? (
             <img
               src={resolveMediaUrl(artUrl)}
               alt=""
               className="w-full min-h-0 flex-1 object-contain"
-              // Before the cut-out is made, a light shirt hides the plain backdrop by multiplying it away.
+              // Before the cut-out is ready, a light garment hides the plain backdrop by multiplying it away.
               style={!artIsCutOut && !dark ? { mixBlendMode: "multiply" } : undefined}
             />
           ) : (
@@ -266,23 +247,15 @@ function ShirtView({ fill, side, artUrl, artIsCutOut, artIsFinal, name, size, ga
           {/* The small HeroKids Universe badge printed under it (as on the print file). */}
           {!artIsFinal && <img src="/logo.png" alt="" className="mt-1 w-[16%] aspect-square rounded-full object-cover shrink-0 ring-2 ring-white" />}
         </div>
-        {/* Fabric shading over garment and print: light from the top left, soft shadow at the sides and hem. */}
-        <svg viewBox={garment === "hoodie" ? "0 -12 200 232" : "0 0 200 220"} className="pointer-events-none absolute inset-0 w-full h-full" aria-hidden style={{ mixBlendMode: "soft-light" }}>
-          <defs>
-            <linearGradient id={`shade-${garment}-${side}`} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#fff" stopOpacity="0.55" />
-              <stop offset="45%" stopColor="#fff" stopOpacity="0" />
-              <stop offset="100%" stopColor="#000" stopOpacity="0.45" />
-            </linearGradient>
-          </defs>
-          <path d={body} fill={`url(#shade-${garment}-${side})`} />
-          <path d={long ? "M70 80 C76 120 74 160 78 196 M130 80 C124 120 126 160 122 196" : "M74 70 C80 110 78 160 82 208 M126 70 C120 110 122 160 118 208"} stroke="#000" strokeOpacity="0.18" strokeWidth="3" fill="none" />
-        </svg>
-        {size && side === "front" && (
+
+        {/* Fabric shading over the print too, so it sits in the cloth rather than on top of it. */}
+        <div className="pointer-events-none absolute inset-0" style={{ ...masked, backgroundImage: `url(${photo})`, backgroundSize: "100% 100%", mixBlendMode: "multiply", opacity: dark ? 0.25 : 0.5 }} />
+
+        {size && side === "front" && !bare && (
           <span className="absolute top-1 right-1 bg-white/90 border border-gray-200 rounded-md px-1.5 py-0.5 text-[10px] font-bold text-gray-600">{size}</span>
         )}
       </div>
-      {!bare && <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400 mt-1">{side}</p>}
+      {!bare && <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400 mt-2">{side}</p>}
     </div>
   );
 }
@@ -295,17 +268,19 @@ function TShirtMockup({ productSlug, avatarUrl, artUrl, artIsCutOut, artIsFinal,
   const size      = selectedVariants?.size;
   const art       = artUrl || avatarUrl;
   const printed   = { artUrl: art, artIsCutOut: artIsCutOut || artIsFinal, artIsFinal, name: printName, garment, bare };
+  // Older orders may say "front + back"; new ones are one side only.
+  const sides: Side[] = placement === "front_back" ? ["front", "back"] : placement === "back_center" ? ["back"] : ["front"];
 
   return (
     <div className={cn("w-full rounded-xl", !bare && "bg-gradient-to-b from-gray-50 to-gray-100 p-4")}>
-      <div className={cn("grid gap-3 items-end", placement === "front_back" ? "grid-cols-2" : "grid-cols-1")}>
-        {placement !== "back_center" && <ShirtView fill={fill} side="front" size={size} {...printed} />}
-        {placement === "back_center" && <ShirtView fill={fill} side="back" size={size} {...printed} />}
-        {placement === "front_back" && <ShirtView fill={fill} side="back" {...printed} />}
+      <div className={cn("grid gap-3 items-end", sides.length === 2 ? "grid-cols-2" : "grid-cols-1")}>
+        {sides.map((side) => <ShirtView key={side} fill={fill} side={side} size={side === sides[0] ? size : undefined} {...printed} />)}
       </div>
-      {!bare && <p className="text-gray-500 text-[11px] mt-2 text-center capitalize">
-        {colorKey.replace("_", " ")} {garment === "tshirt" ? "T-shirt" : garment} · {placement === "front_back" ? "printed front and back" : placement === "back_center" ? "printed on the back" : "printed on the front"}
-      </p>}
+      {!bare && (
+        <p className="text-gray-500 text-[11px] mt-2 text-center capitalize">
+          {colorKey.replace("_", " ")} {garment === "tshirt" ? "T-shirt" : garment} · printed on the {sides.join(" and ")}
+        </p>
+      )}
     </div>
   );
 }

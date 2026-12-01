@@ -78,7 +78,8 @@ function ShopGrid({ physicalEnabled }: { physicalEnabled: boolean }) {
               <Link key={p.id} href={`/dashboard/merchandise/${p.slug}${storyId ? `?storyId=${storyId}` : ""}`}
                 className="group rounded-3xl bg-white border border-ink/5 overflow-hidden shadow-sm hover:shadow-xl hover:-translate-y-0.5 transition">
                 <div className="aspect-square bg-gradient-to-b from-gray-50 to-gray-100 flex items-center justify-center p-3 overflow-hidden">
-                  <div className="w-full max-w-[220px] pointer-events-none">
+                  {/* Garment photos are taller than wide (a hoodie most) — sized so the whole garment fits the card. */}
+                  <div className={cn("w-full pointer-events-none", kind !== "shirt" ? "max-w-[220px]" : p.slug === "hero_hoodie" ? "max-w-[170px]" : "max-w-[200px]")}>
                     <ProductMockup
                       productSlug={p.slug}
                       selectedVariants={kind === "shirt" ? { color: p.slug === "hero_apparel" ? "purple" : "navy", placement: "front_center" } : undefined}
