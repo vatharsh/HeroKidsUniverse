@@ -41,15 +41,19 @@ export default function ComicBubble({ text, speakerName, bubbleStyle = "normal",
     const el = ref.current;
     if (!el) return;
     const measure = () => {
-      const r = el.getBoundingClientRect();
-      if (!r.width || !r.height) return;
+      // Layout size, not on-screen size: the reader's page-turn animation scales the page, and a size
+      // measured mid-animation would draw the bubble too small.
+      const w = el.offsetWidth, h = el.offsetHeight;
+      if (!w || !h) return;
       let tip: Pt | null = null;
       if (!hideTail && tipX !== undefined && tipY !== undefined) {
+        const r = el.getBoundingClientRect();
         const layer = el.closest("[data-bubble-layer]")?.getBoundingClientRect();
-        if (layer) tip = { x: layer.left + (tipX / 100) * layer.width - r.left, y: layer.top + (tipY / 100) * layer.height - r.top };
+        const scale = r.width / w || 1; // undo any transform on the way to layout units
+        if (layer) tip = { x: (layer.left + (tipX / 100) * layer.width - r.left) / scale, y: (layer.top + (tipY / 100) * layer.height - r.top) / scale };
       }
-      if (!hideTail && !tip) tip = cornerTip(r.width, r.height, tailUp, tailOnRight);
-      setBox({ w: r.width, h: r.height, tip });
+      if (!hideTail && !tip) tip = cornerTip(w, h, tailUp, tailOnRight);
+      setBox({ w, h, tip });
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -66,7 +70,7 @@ export default function ComicBubble({ text, speakerName, bubbleStyle = "normal",
   return (
     <div ref={ref} className="relative" style={{ display: fill ? "block" : "inline-block", width: fill ? "100%" : undefined }}>
       {box && (
-        <svg aria-hidden className="absolute inset-0 w-full h-full overflow-visible pointer-events-none" viewBox={`0 0 ${box.w} ${box.h}`}>
+        <svg aria-hidden className="absolute inset-0 w-full h-full overflow-visible pointer-events-none" viewBox={`0 0 ${box.w} ${box.h}`} preserveAspectRatio="none">
           {thinking ? (
             <ThoughtShape w={box.w} h={box.h} tip={box.tip} strokeW={strokeW} />
           ) : (
