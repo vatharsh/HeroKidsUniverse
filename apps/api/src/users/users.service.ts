@@ -38,6 +38,19 @@ export class UsersService {
     return { message: 'Password changed successfully' };
   }
 
+  async changeEmail(userId: string, dto: { currentPassword: string; newEmail: string }) {
+    const user = await this.usersRepo.findOneOrFail({ where: { id: userId } });
+    if (!(await bcrypt.compare(dto.currentPassword ?? '', user.passwordHash))) throw new BadRequestException('Current password is incorrect');
+    const email = (dto.newEmail ?? '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw new BadRequestException('Enter a valid email address');
+    if (email === user.email) return { message: 'That is already your login email', email };
+    const taken = await this.usersRepo.findOne({ where: { email } });
+    if (taken) throw new BadRequestException('Another account already uses that email');
+    user.email = email;
+    await this.usersRepo.save(user);
+    return { message: 'Login email changed — use it next time you sign in', email };
+  }
+
   async findById(id: string): Promise<User> {
     const user = await this.usersRepo.findOne({ where: { id } });
     if (!user) throw new NotFoundException('User not found');

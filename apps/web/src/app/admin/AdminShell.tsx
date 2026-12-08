@@ -2,7 +2,7 @@
 
 import {
   Activity, BarChart3, BookOpen, Bot, Briefcase, ChevronRight, DollarSign, Globe,
-  LayoutDashboard, LogOut, Package, Settings, ShieldCheck, ShoppingCart,
+  KeyRound, LayoutDashboard, LogOut, Package, Settings, ShieldCheck, ShoppingCart,
   Tag, Users, Zap, FileText, ScrollText, LifeBuoy, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -220,6 +220,11 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
               <p className="text-gray-400 text-[10px] truncate">{user.email}</p>
             </div>
           </div>
+          <Link href="/admin/account"
+            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-all ${pathname.startsWith("/admin/account") ? "bg-violet-50 text-violet-700" : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"}`}>
+            <KeyRound className="w-4 h-4 flex-shrink-0" />
+            Login &amp; password
+          </Link>
           <button
             onClick={() => { void logout(); router.push("/"); }}
             className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium text-red-500 hover:bg-red-50 hover:text-red-600 transition-all"

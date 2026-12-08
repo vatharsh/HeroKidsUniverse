@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Patch } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Patch } from '@nestjs/common';
 
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { CurrentUserPayload } from '../auth/decorators/current-user.decorator';
@@ -37,6 +37,16 @@ export class UsersController {
       currentPassword: body.currentPassword,
       newPassword: body.newPassword,
     });
+  }
+
+  /** The admin's own login email (parents' emails are verified at sign-up, so only admins change theirs here). */
+  @Patch('me/email')
+  changeEmail(
+    @CurrentUser() cu: CurrentUserPayload,
+    @Body() body: { currentPassword: string; newEmail: string },
+  ) {
+    if (cu.role !== 'admin') throw new ForbiddenException('Only the admin account can change its login email here');
+    return this.usersService.changeEmail(cu.id, { currentPassword: body.currentPassword, newEmail: body.newEmail });
   }
 
   @Get('me/notification-preferences')

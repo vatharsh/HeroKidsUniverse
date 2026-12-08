@@ -44,6 +44,9 @@ export const profileApi = {
     req<UserProfile>("/users/me", { method: "PATCH", body: JSON.stringify(body) }),
   changePassword: (body: { currentPassword: string; newPassword: string; confirmPassword: string }) =>
     req<{ message: string }>("/users/me/password", { method: "PATCH", body: JSON.stringify(body) }),
+  /** Admin only: the login email. */
+  changeEmail: (body: { newEmail: string; currentPassword: string }) =>
+    req<{ message: string; email: string }>("/users/me/email", { method: "PATCH", body: JSON.stringify(body) }),
 };
 
 // ── Addresses ────────────────────────────────────────────────────────────────
