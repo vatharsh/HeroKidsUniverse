@@ -13,7 +13,7 @@ export default function TermsPage() {
       eyebrow="Terms"
       title="Terms and Conditions"
       description="The rules for using Hero Kids Universe: AI-generated content, child safety, credits, coupons, orders and refunds."
-      updatedAt="25 October 2026"
+      updatedAt="8 December 2026"
       sections={[
         {
           title: "Agreement",
@@ -119,6 +119,7 @@ export default function TermsPage() {
           title: "Contact",
           body: [
             "Questions about these Terms, content, payments, orders or your account: support@herokidsuniverse.com.",
+            "Complaints: Grievance Officer: Harsh Vats, Founder, Accurate IT Solution, 136 Industrial Area Phase-2, Panchkula, Haryana, 134113, India. Email: support@herokidsuniverse.com. We acknowledge complaints within 48 hours and resolve them within one month.",
           ],
         },
       ]}

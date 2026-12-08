@@ -13,7 +13,7 @@ export default function PrivacyPage() {
       eyebrow="Privacy"
       title="Privacy Policy"
       description="How Hero Kids Universe handles your account, your child's details and photos, the stories our AI creates, payments, and orders."
-      updatedAt="21 October 2026"
+      updatedAt="8 December 2026"
       sections={[
         {
           title: "Who we are",
@@ -101,7 +101,7 @@ export default function PrivacyPage() {
         {
           title: "Questions and complaints",
           body: [
-            "Grievance Officer, Accurate IT Solution, 136 Industrial Area Phase-2, Panchkula, Haryana, 134113, India. Email: support@herokidsuniverse.com. We acknowledge complaints within 2 working days and aim to resolve them within 30 days.",
+            "Grievance Officer: Harsh Vats, Founder, Accurate IT Solution, 136 Industrial Area Phase-2, Panchkula, Haryana, 134113, India. Email: support@herokidsuniverse.com. We acknowledge complaints within 48 hours and resolve them within one month.",
             "If you are not satisfied with our answer, you may approach the Data Protection Board of India.",
           ],
         },

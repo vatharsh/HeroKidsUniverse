@@ -59,6 +59,7 @@ export default function ContactPage() {
           title: "Business and legal notices",
           body: [
             "Business, legal, privacy, and formal notices may be sent to Accurate IT Solution at the address listed on this page or by email at support@herokidsuniverse.com.",
+            "Complaints: Grievance Officer: Harsh Vats, Founder, Accurate IT Solution, 136 Industrial Area Phase-2, Panchkula, Haryana, 134113, India. Email: support@herokidsuniverse.com. We acknowledge complaints within 48 hours and resolve them within one month.",
             "All cases and legal proceedings are subject to the jurisdiction of the District and Sessions Court, Panchkula, Haryana, India.",
           ],
         },
